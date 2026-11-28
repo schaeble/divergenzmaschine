@@ -74,8 +74,9 @@ import { VERSION as DM_VERSION } from "../version";
 import { THEMES, loadTheme, applyTheme, loadAccent, saveAccent, applyAccent } from "../features/theme";
 import {
   loadAiKey, saveAiKey, loadAiModel, saveAiModel, loadAnbieter, saveAnbieter, type KiAnbieter,
-  loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE,
+  loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE, kiBereit,
 } from "../features/ki";
+import { KI_PRESET_ID, ladeKiPreset, speichereKiPreset, verwirfKiPreset, kiPresetLabel, erzeugeKiPreset, type KiPreset } from "../features/kiPreset";
 import { storageReport, lesePosten, formatBytes } from "../features/storage-status";
 import { loadFont, loadFontSize, saveFontPrefs, applyStoryFont } from "../features/fonts";
 import { runProbe, runRanking, bestOf, type Ranking } from "../generation/scoring";
@@ -631,11 +632,48 @@ export function mountStudio(root: HTMLElement): void {
   const saveMulti = (): void => { try { if (multiIds.length >= 2) localStorage.setItem(MULTI_KEY, JSON.stringify(multiIds)); else localStorage.removeItem(MULTI_KEY); } catch { /* voll */ } };
   const loadMulti = (): string[] => { try { const r = localStorage.getItem(MULTI_KEY); const a = r ? JSON.parse(r) : []; return Array.isArray(a) ? a.filter((x) => typeof x === "string") : []; } catch { return []; } };
   let multiIds: string[] = loadMulti();
+  // ── KI-Preset (4.394.0) ──────────────────────────────────────────────
+  // Ein vorübergehendes Preset aus einem Begriff. Es hat einen unsichtbaren
+  // Eintrag in der Auswahl wie Auto-Mix und die Mehrfachauswahl, steht aber
+  // nicht in der Liste zum Ankreuzen. Beim Öffnen überlebt es nur mit
+  // geschlossenem Preset-Schloss — sonst ist es verworfen, bevor der
+  // Zufallsstart es überhaupt ziehen könnte.
+  let kiPreset: KiPreset | null = ladeKiPreset();
+  if (kiPreset && !(locked.has(preset.id) && lockVals[preset.id] === KI_PRESET_ID)) { verwirfKiPreset(); kiPreset = null; }
+  const kiOption = (): HTMLOptionElement | null => preset.querySelector('option[value="' + KI_PRESET_ID + '"]');
+  const ensureKiOption = (): void => {
+    if (!kiPreset) { kiOption()?.remove(); return; }
+    let o = kiOption();
+    if (!o) { o = document.createElement("option"); o.value = KI_PRESET_ID; preset.insertBefore(o, preset.firstChild); }
+    o.textContent = kiPresetLabel(kiPreset);
+  };
+  ensureKiOption();
+  /** Bank und Dramaturgie des KI-Presets einsetzen. */
+  const kiAnwenden = (): void => {
+    if (!kiPreset) return;
+    saveBank(kiPreset.bank); saveActiveBankLabel(kiPresetLabel(kiPreset));
+    setDramaData(kiPreset.drama ? { ...kiPreset.drama, name: `Preset ${kiPresetLabel(kiPreset)} (2.0)` } : null);
+  };
+  // Die Statuszeile neben der Eingabe; gefüllt weiter unten, gemalt hier, damit
+  // der change-Handler sie mitführen kann.
+  const kiPresetStatus = el("span", { class: "ki-status" });
+  let kiLaeuft = false;
+  const kiStatusMalen = (fehler?: string): void => {
+    kiPresetStatus.classList.remove("an", "laeuft", "fehler");
+    if (fehler) { kiPresetStatus.classList.add("fehler"); kiPresetStatus.textContent = "KI-Preset fehlgeschlagen: " + fehler; return; }
+    if (kiLaeuft) { kiPresetStatus.classList.add("laeuft"); kiPresetStatus.textContent = "KI erzeugt …"; return; }
+    if (kiPreset && preset.value === KI_PRESET_ID) { kiPresetStatus.classList.add("an"); kiPresetStatus.textContent = "Aktiv: " + kiPresetLabel(kiPreset); return; }
+    kiPresetStatus.textContent = "";
+  };
   // Der einfache Kopf haengt sich hier ein: Jede Aenderung der Preset-Auswahl
   // zieht den Reibungsregler nach. Deklariert VOR den Auswahl-Funktionen,
   // gefuellt erst beim Aufbau des Kopfes weiter unten.
   let kopfPresetSync: (() => void) | null = null;
   preset.addEventListener("change", () => {
+    // Jede andere Wahl verwirft das KI-Preset: Es ist vorübergehend.
+    if (preset.value !== KI_PRESET_ID && kiPreset) { kiPreset = null; verwirfKiPreset(); ensureKiOption(); }
+    kiStatusMalen();
+    if (preset.value === KI_PRESET_ID) { if (multiIds.length) { multiIds = []; saveMulti(); } kiAnwenden(); updRekHint(); return; }
     if (preset.value === MULTI_ID) { if (multiIds.length >= 2) applyMulti(); return; }
     if (multiIds.length) { multiIds = []; saveMulti(); }
     if (preset.value === AUTOMIX_ID) { saveBank(buildAutoMixBank()); saveActiveBankLabel("Auto-Mix"); setDramaData(null); return; }
@@ -707,6 +745,41 @@ export function mountStudio(root: HTMLElement): void {
   updHints();
   requestAnimationFrame(positionArrows);
   });
+  // Eingabe für das KI-Preset. Bewusst OHNE id: Das Preset-Feld trägt ein
+  // Schloss, und der Schaltplan zählt jedes Bedienelement mit id darin als
+  // Regler. Ein Textfeld, aus dem ein Preset entsteht, ist keiner — gewürfelt
+  // wird es auch nicht (der Würfel nimmt nur Auswahlen und Schieber).
+  const kiIn = el("input", { type: "text", class: "ki-eingabe", placeholder: "Begriff, Titel, Autor …",
+    "aria-label": "Begriff für ein KI-Preset", title: "Die KI baut daraus ein vorübergehendes Preset 2.0. Es steht nicht in der Liste und hält, solange das Preset-Schloss zu ist." }) as HTMLInputElement;
+  const kiBtn = el("button", { type: "button", class: "ki-btn", title: "Preset per KI erzeugen — im Hintergrund, das Studio bleibt bedienbar" }, icon("flask"), " KI-Preset") as HTMLButtonElement;
+  const kiErzeugen = async (): Promise<void> => {
+    if (kiLaeuft) return;
+    const begriff = kiIn.value.trim();
+    if (!begriff) { kiStatusMalen("erst einen Begriff eingeben."); kiIn.focus(); return; }
+    if (!kiBereit()) { kiStatusMalen("kein KI-Zugang — unter Einstellungen ▸ KI-Zugang einen Schlüssel oder das lokale Modell eintragen."); return; }
+    kiLaeuft = true; kiBtn.disabled = true; kiStatusMalen();
+    try {
+      const neu = await erzeugeKiPreset(begriff);
+      kiLaeuft = false;
+      // Erst jetzt, mit vollständiger Antwort, wird umgestellt. Bis hierhin
+      // stand das alte Preset unberührt.
+      if (multiIds.length) { multiIds = []; saveMulti(); }
+      kiPreset = neu; speichereKiPreset(neu); ensureKiOption();
+      preset.value = KI_PRESET_ID; preset.dispatchEvent(new Event("change"));
+      // Das Schloss geht von selbst zu — sonst würfe der nächste Wurf das
+      // eben erzeugte Preset gleich wieder weg.
+      locked.add(preset.id); lockVals[preset.id] = KI_PRESET_ID; saveLocks(); saveLockVals();
+      (lockPainters[preset.id] || []).forEach((m) => m.paint()); updOeffnen();
+      studioReglerStand[preset.id] = KI_PRESET_ID;
+      renderPresetChecks(); kiStatusMalen(); anlageSichern(); updHints();
+    } catch (e) {
+      kiLaeuft = false;
+      kiStatusMalen(e instanceof Error ? e.message : String(e));
+    } finally { kiBtn.disabled = false; }
+  };
+  kiBtn.addEventListener("click", () => { void kiErzeugen(); });
+  kiIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); void kiErzeugen(); } });
+  if (kiPreset) kiIn.value = kiPreset.begriff;
   const renderPresetChecks = (ziel: HTMLElement = presetList): void => {
     ziel.innerHTML = "";
     const selected = new Set<string>(preset.value === MULTI_ID ? multiIds : [preset.value]);
@@ -771,6 +844,10 @@ export function mountStudio(root: HTMLElement): void {
     // deshalb verschiedene Presets, und zwar nicht bloss verschieden
     // geschrieben, sondern voellig andere.
     multiIds = ids; saveMulti(); applyMulti(); ensureMultiOption(); preset.value = MULTI_ID;
+    // Auch das KI-Preset hängt am change-Ereignis — eine Mehrfachauswahl
+    // ersetzt es, also wird es hier verworfen (gefunden von der Prüfbank).
+    if (kiPreset) { kiPreset = null; verwirfKiPreset(); ensureKiOption(); }
+    kiStatusMalen();
     // Auch der MERKZETTEL haengt am change-Ereignis, das dieser Zweig nicht
     // wirft. Ohne diese Zeile stand dort das zuletzt EINZELN gewaehlte Preset;
     // die Rueckkehr aus einem anderen Reiter stellte es wieder her, raeumte
@@ -900,7 +977,8 @@ export function mountStudio(root: HTMLElement): void {
   const presetField = el("div", { class: "field presetfield" },
     el("span", { class: "field-label lockrow" }, el("span", {}, "Preset — eins oder mehrere ankreuzen"), presetStatus, lockBtn(preset, "Preset")),
     preset,
-    el("div", { class: "btnrow" }, autoMixStudioBtn),
+    el("div", { class: "btnrow presetknoepfe" }, autoMixStudioBtn, el("span", { class: "ki-zeile" }, kiIn, kiBtn)),
+    kiPresetStatus,
     presetList);
   // Der Schalter steht NEBEN dem Preset-Feld, nicht darin: Das Feld trägt ein
   // Schloss, und alles darin gilt dem Schaltplan als Regler.
@@ -3272,7 +3350,9 @@ export function mountStudio(root: HTMLElement): void {
       // Auto-Mix: keine der drei Stufen waere ehrlich — keine markieren.
       const box = wrap.querySelector("#ek-reibung-stufen");
       if (box) Array.from(box.children).forEach((k) => k.classList.remove("an"));
-      reibungIn.title = "Aktiv ist Auto-Mix — die erste Bewegung des Reglers ersetzt ihn durch eine feste Auswahl.";
+      reibungIn.title = preset.value === KI_PRESET_ID
+        ? "Aktiv ist ein KI-Preset — die erste Bewegung des Reglers ersetzt es durch eine feste Auswahl."
+        : "Aktiv ist Auto-Mix — die erste Bewegung des Reglers ersetzt ihn durch eine feste Auswahl.";
       zeichneProbe();
       return;
     }
@@ -3658,9 +3738,10 @@ export function mountStudio(root: HTMLElement): void {
   updNovVal(); updSurpVal(); rangeVal.textContent = "#" + rangeSlider.value;   // Anzeigen nach restoreLocked nachziehen
   updEmphVis();
   applyStoryFont(out, fontSel.value, parseFloat(sizeSlider.value));
-  if (!pendingStudio) { if (preset.value === AUTOMIX_ID) { saveBank(buildAutoMixBank()); saveActiveBankLabel("Auto-Mix"); } else { const first = getAllPresets()[preset.value]; if (first) { saveBank(first.bank); saveActiveBankLabel(first.label || preset.value); } } }
+  if (!pendingStudio) { if (preset.value === KI_PRESET_ID) kiAnwenden(); else if (preset.value === AUTOMIX_ID) { saveBank(buildAutoMixBank()); saveActiveBankLabel("Auto-Mix"); } else { const first = getAllPresets()[preset.value]; if (first) { saveBank(first.bank); saveActiveBankLabel(first.label || preset.value); } } }
   // Mehrfach-Preset-Auswahl nach Neustart wiederherstellen (Merge-Bank + Dropdown-Zustand)
   if (multiIds.length >= 2) { ensureMultiOption(); preset.value = MULTI_ID; applyMulti(); }
+  kiStatusMalen();
   renderPresetChecks();
   updHints();
   requestAnimationFrame(positionArrows);

@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.393.2**, Zweig `typescript-migration`.
+Stand: **v4.394.0**, Zweig `typescript-migration`.
 
 ---
 
@@ -225,6 +225,27 @@ Adressen NICHT selbst holen — aus dem Worker heraus kann der Browser die
 Freigabe nicht erfragen und verweigert still („Permission was denied … loopback
 address space"). `sw.js` lässt sie deshalb durch; geprüft mit Gegentest gegen
 die alte Fassung.
+
+**KI-Preset im Studio** (seit 4.394.0): Im Preset-Feld neben „Auto-Mix
+würfeln" ein Textfeld (Begriff, Titel, Autor) und „KI-Preset" (auch Enter).
+`features/kiPreset.ts` ruft `generateAiPreset2` und hält das Ergebnis in einem
+EIGENEN Speicherplatz (`divergenz_ki_preset_v1`), nicht bei den eigenen
+2.0-Presets — es steht deshalb nicht in der Liste. In der Auswahl hat es den
+unsichtbaren Eintrag `__ki__` (wie Auto-Mix/Mehrfachauswahl). Nach dem
+Erzeugen geht das Preset-Schloss von selbst zu; es hält dann auch über einen
+Neustart. Jede andere Wahl verwirft es — im change-Handler UND in
+`applySelection` (die Mehrfachauswahl wirft kein change; das fand die
+Prüfbank). Beim Aufbau mit offenem Schloss wird ein liegengebliebenes
+verworfen, bevor der Zufallsstart es ziehen könnte. Mitgenommen: Wörter und
+Dramaturgie; NICHT Ton/Form und NICHT die Pool-Begriffe (die Pools behalten
+Begriffe dauerhaft). Statuszeile `.ki-status`: grün (`--gruen-ok`, dasselbe
+Grün wie das volle Grün der vier W), gestrichelt während der Arbeit, rot bei
+Fehler — dann bleibt das alte Preset stehen. Das Textfeld hat bewusst keine
+id: Der Schaltplan zählt jedes Element mit id im Preset-Feld als Regler. Der
+Auftrag an die KI verbietet bei Autoren/Werken Zitate und Figurennamen.
+Prüfbank `test/kipreset.ts` (Erzeuger austauschbar über `setzeKiErzeuger`,
+ohne Netz). **Ungeprüft gegen die echte KI** — die Antwortform ist dieselbe
+wie beim Knopf „Preset 2.0 erzeugen" in der Wortbank.
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,

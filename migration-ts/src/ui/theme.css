@@ -1,7 +1,7 @@
 :root{
   --bg:#0a0c10; --panel:#12151c; --panel2:#171b24; --border:#242a35; --border2:#333b49;
   --text:#e7ebf2; --muted:#8b94a7; --acc:#8b5cf6; --acc2:#22d3ee; --acc4:#5ad; --danger:#f87171;
-  --radius:10px; --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
+  --gruen-ok:hsl(120 65% 42% / 0.20); --radius:10px; --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --on-acc:#fff; --out-fg:#f2f4f8; --acc-hover:#7c4ddb;
   --glow1:rgba(139,92,246,.10); --glow2:rgba(34,211,238,.06); --overlay:rgba(10,12,16,.92);
@@ -1232,3 +1232,16 @@ button.ek-probe:hover .ek-blaettern{opacity:1;color:var(--acc2)}
 /* Serien-Dramaturgie: die Tafel unter der Fadenzeile (4.366.0). */
 .serientafel{margin:-4px 0 8px;letter-spacing:.02em}
 .serientafel:empty{display:none}
+
+/* KI-Preset im Studio (4.394.0): Eingabe neben „Auto-Mix würfeln", darunter
+   der Zustand. Grün ist DASSELBE Grün wie bei den vier W (volle
+   Einsetzbarkeit) — ein Grün in der ganzen Maschine: steht, wirkt. */
+.presetknoepfe{align-items:center}
+.ki-zeile{display:flex;gap:6px;flex:1 1 260px;min-width:220px}
+.ki-zeile .ki-eingabe{flex:1;min-width:0}
+.ki-zeile .ki-btn{white-space:nowrap}
+.ki-status{display:block;font:12px var(--sans);margin:6px 0 2px;border-radius:6px}
+.ki-status:empty{display:none}
+.ki-status.an{background:var(--gruen-ok);color:var(--text);padding:4px 8px}
+.ki-status.laeuft{color:var(--muted);padding:4px 8px;border:1px dashed var(--border2)}
+.ki-status.fehler{color:var(--danger);padding:4px 0}

@@ -176,6 +176,11 @@ export function buildPreset2Prompt(inspiration: string, seed?: string, kontext?:
     + "Bildwelt, gleicher Wortschatz. Ein Preset aus einer Hand traegt einen langen Text auf 95 Prozent, eine "
     + "Mischung aus drei Presets bei GLEICHER Groesse nur auf 84. Lieber 120 Eintraege aus einer Welt als 200 aus dreien.\n\n"
     + "KEINE DUBLETTEN: Kein Eintrag zweimal, auch nicht leicht abgewandelt.\n\n"
+    // 4.394.0: Seit das Studio ein Preset aus einem beliebigen Begriff baut,
+    // kommen Autoren und Werktitel als Inspiration — „Kafka", „Moby Dick".
+    + "AUTOREN UND WERKE: Ist die Inspiration ein Autor, ein Buch, ein Film oder ein Lied, dann Bilder, Motive "
+    + "und Ton in dessen Art — aber KEINE Zitate, keine woertlichen Saetze oder Verse aus dem Werk und keine "
+    + "Figurennamen des Werks. Alles neu formuliert.\n\n"
     + "ZEITFORM — WICHTIG: Die Engine baut ihre Saetze im Praesens. Alle satzartigen Eintraege "
     + "(hooks, turns, obstacles, endings, veraenderungen, naturgesetze, regeln, dramaturgie-Phasen) MUESSEN im Praesens stehen "
     + "(\"die Tuer bleibt verschlossen\", NICHT \"die Tuer blieb verschlossen\"). Nominalphrasen ohne Verb (motifs, props, stakes, "
