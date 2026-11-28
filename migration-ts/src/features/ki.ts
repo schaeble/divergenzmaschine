@@ -75,7 +75,9 @@ function lokalFehler(e: unknown, url: string): Error {
   if (/failed to fetch|networkerror|load failed|fetch/i.test(m)) {
     return new Error(`Lokales Modell nicht erreichbar unter ${url}.\n`
       + "Prüfen: LM Studio ▸ Developer ▸ Server läuft (Status „Running“), dort „Enable CORS“ eingeschaltet, "
-      + "ein Modell geladen. Fragt der Browser nach Zugriff auf Geräte im lokalen Netzwerk: zulassen.");
+      + "ein Modell geladen. Fragt der Browser nach Zugriff auf Geräte im lokalen Netzwerk: zulassen. "
+      + "Wurde das schon einmal abgelehnt: Schloss-Symbol links in der Adresszeile ▸ Berechtigungen ▸ "
+      + "„Lokaler Netzwerkzugriff“ auf Zulassen.");
   }
   return e instanceof Error ? e : new Error(m);
 }

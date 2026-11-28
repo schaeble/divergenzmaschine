@@ -1,5 +1,5 @@
 /* Divergenzmaschine – Service Worker (offline-fähig) */
-const CACHE = 'divergenzmaschine-ts-4.393.0';
+const CACHE = 'divergenzmaschine-ts-4.393.1';
 const PRECACHE = [
   './',
   './index.html',
@@ -30,6 +30,17 @@ self.addEventListener('fetch', (e) => {
 
   // API-Aufrufe (Anthropic) nie cachen – immer Netz
   if (url.hostname.endsWith('anthropic.com')) return;
+
+  // Lokales Sprachmodell (LM Studio, Ollama …) nie anfassen. Holte der Service
+  // Worker die Anfrage selbst, kann der Browser nicht nach der Freigabe für das
+  // lokale Netz fragen und verweigert still („Permission was denied … loopback
+  // address space"). Gesehen mit „Verbindung testen" (GET /v1/models) in Edge.
+  // Ausserdem hätte der Cache-first-Zweig unten die Modellliste für immer
+  // eingefroren.
+  const h = url.hostname;
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || h === '::1'
+    || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return;
 
   // Wikipedia-Tagesfeed (Sammler): Netz zuerst, Cache als Rueckfall. Jeder Tag
   // hat seine eigene Adresse, deshalb ist der Cache hier ein Gewinn: einmal

@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.393.0**, Zweig `typescript-migration`.
+Stand: **v4.393.1**, Zweig `typescript-migration`.
 
 ---
 
@@ -220,6 +220,11 @@ Modellwahl gilt nur für Anthropic. Bilder (Bildsammler, Abschrift) gehen als
 Studio** — geprüft nur gegen einen nachgebauten Server (Denkblock, Streaming,
 Kontext- und Verbindungsfehler). Browserseitig nötig: CORS in LM Studio an,
 Chrome fragt ggf. nach „Zugriff aufs lokale Netzwerk".
+**Falle (4.393.1):** Der Service Worker darf Anfragen an localhost/private
+Adressen NICHT selbst holen — aus dem Worker heraus kann der Browser die
+Freigabe nicht erfragen und verweigert still („Permission was denied … loopback
+address space"). `sw.js` lässt sie deshalb durch; geprüft mit Gegentest gegen
+die alte Fassung.
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,
