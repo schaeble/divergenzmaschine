@@ -30,7 +30,12 @@ export const LOKAL_URL_VORGABE = "http://localhost:1234/v1";
 export function loadAnbieter(): KiAnbieter {
   try { return localStorage.getItem(AI_ANBIETER) === "lokal" ? "lokal" : "anthropic"; } catch { return "anthropic"; }
 }
-export function saveAnbieter(a: KiAnbieter): void { try { localStorage.setItem(AI_ANBIETER, a); } catch { /* voll */ } }
+/** Ereignis, auf das Ansichten hören, die je nach Anbieter anders aussehen. */
+export const KI_ANBIETER_EVENT = "dm-ki-anbieter";
+export function saveAnbieter(a: KiAnbieter): void {
+  try { localStorage.setItem(AI_ANBIETER, a); } catch { /* voll */ }
+  try { window.dispatchEvent(new Event(KI_ANBIETER_EVENT)); } catch { /* ohne Fenster (Prüfstand) */ }
+}
 export function loadLokalUrl(): string {
   try { return localStorage.getItem(AI_LOKAL_URL) || LOKAL_URL_VORGABE; } catch { return LOKAL_URL_VORGABE; }
 }
@@ -38,7 +43,10 @@ export function saveLokalUrl(u: string): void {
   try { localStorage.setItem(AI_LOKAL_URL, (u || "").trim().replace(/\/+$/, "") || LOKAL_URL_VORGABE); } catch { /* voll */ }
 }
 export function loadLokalModell(): string { try { return localStorage.getItem(AI_LOKAL_MODELL) || ""; } catch { return ""; } }
-export function saveLokalModell(m: string): void { try { localStorage.setItem(AI_LOKAL_MODELL, (m || "").trim()); } catch { /* voll */ } }
+export function saveLokalModell(m: string): void {
+  try { localStorage.setItem(AI_LOKAL_MODELL, (m || "").trim()); } catch { /* voll */ }
+  try { window.dispatchEvent(new Event(KI_ANBIETER_EVENT)); } catch { /* ohne Fenster */ }
+}
 
 export function kiLokal(): boolean { return loadAnbieter() === "lokal"; }
 /** Ist die KI benutzbar? Lokal braucht keinen Schlüssel — ob der Server läuft,

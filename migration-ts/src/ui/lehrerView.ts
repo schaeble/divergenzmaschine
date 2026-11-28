@@ -12,7 +12,7 @@ import { el, button, select, field } from "./dom";
 import { icon } from "./icons";
 import { addToTreasury } from "../features/treasury";
 import { openReader } from "./reader";
-import { loadAiKey, saveAiKey, callClaudeStream, isOnline, kiBereit, kiLokal, kiName } from "../features/ki";
+import { loadAiKey, saveAiKey, callClaudeStream, isOnline, kiBereit, kiLokal, kiName, KI_ANBIETER_EVENT } from "../features/ki";
 import {
   AUFTRAEGE, auftragVon, bauePrompt, schaetzeTokens, maxToken,
   MODELLE, modellVon, PREIS_STAND, kostenUsd, euro,
@@ -75,6 +75,13 @@ export function mountLehrer(root: HTMLElement): void {
   const modellSel = select("le-modell", MODELLE.map((m) => [m.id, m.name] as [string, string]), wahl.modell);
   const kursIn = el("input", { type: "number", min: "0.1", max: "3", step: "0.01",
     value: String(wahl.kurs), style: "width:90px" }) as HTMLInputElement;
+  // Im lokalen Modus zählt weder die Claude-Modellwahl noch der Kurs. Eine
+  // Auswahl „Haiku 4.5", die nichts bewirkt, führte prompt in die Irre — statt
+  // ihrer steht dann das lokale Modell da.
+  const modellFeld = field("Modell", modellSel);
+  const kursFeld = field("Kurs €/$", kursIn);
+  const lokalName = el("div", { style: "padding:8px 0" }, "");
+  const lokalFeld = field("Modell", lokalName);
 
   const artZeigen = (): void => {
     const a = auftragVon(wahl.art);
@@ -111,10 +118,17 @@ export function mountLehrer(root: HTMLElement): void {
         + `${Math.round(konto.ein / 100) / 10} Tsd. Token hin, ${Math.round(konto.aus / 100) / 10} Tsd. zurück · `
         + `rund ${euro(konto.usd, kurs)} — hier gezählt, nicht von Anthropic abgefragt.`
       : "Noch kein Lauf gezählt.";
-    kontoWeg.style.display = konto.laeufe ? "" : "none";
+    kontoWeg.style.display = konto.laeufe && !kiLokal() ? "" : "none";
   };
 
   const rechne = (): void => {
+    const lokal = kiLokal();
+    modellFeld.style.display = lokal ? "none" : "";
+    kursFeld.style.display = lokal ? "none" : "";
+    lokalFeld.style.display = lokal ? "" : "none";
+    lokalName.textContent = lokal ? kiName() + " (Studio ▸ Einstellungen ▸ KI-Zugang)" : "";
+    kontoZeile.style.display = lokal ? "none" : "";
+    keyBox.style.display = lokal ? "none" : "";
     const text = quelle.value.trim();
     const woerter = (text.match(/\S+/g) || []).length;
     quelleInfo.textContent = text ? `${woerter} Wörter · ${text.length} Zeichen` : "leer";
@@ -143,6 +157,8 @@ export function mountLehrer(root: HTMLElement): void {
   holBtn.addEventListener("click", () => { quelle.value = lastText(); rechne(); });
   modellSel.addEventListener("change", () => { wahl.modell = modellSel.value; sichereWahl(wahl); rechne(); });
   laengeIn.addEventListener("input", () => { wahl.woerter = parseInt(laengeIn.value, 10) || 300; sichereWahl(wahl); rechne(); });
+  // Wird der Anbieter im Studio umgestellt, während der Lehrer schon gebaut ist.
+  window.addEventListener(KI_ANBIETER_EVENT, () => rechne());
   kursIn.addEventListener("input", () => { wahl.kurs = parseFloat(kursIn.value) || 0.92; sichereWahl(wahl); rechne(); });
 
   // ── Schlüssel ─────────────────────────────────────────────────────────────
@@ -312,7 +328,7 @@ export function mountLehrer(root: HTMLElement): void {
     artInfo,
     el("div", { style: "margin-top:10px" }, wunschLabel, wunsch),
     el("div", { class: "grid3", style: "margin-top:10px" },
-      field("Modell", modellSel), laengeFeld, field("Kurs €/$", kursIn)),
+      modellFeld, lokalFeld, laengeFeld, kursFeld),
     schaetzung,
     kontoZeile,
     el("div", { class: "btnrow" }, kontoWeg),
