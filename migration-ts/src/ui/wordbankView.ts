@@ -21,7 +21,7 @@ import { builtinDrama } from "../presets.drama.data";
 import { isPastTense, toPresent, isSecondPerson, isFirstPerson } from "../generation/coherence";
 import { bankFromCorpus } from "../features/corpusbank";
 import { icon } from "./icons";
-import { loadAiKey } from "../features/ki";
+import { kiBereit } from "../features/ki";
 import { loadSchnappschuss } from "../features/sources";
 import { pruefePaar } from "../generation/verwandlung";
 
@@ -612,7 +612,7 @@ export function mountWordbank(root: HTMLElement): void {
   const p2Btn = el("button", {}, icon("flask"), " ", p2Lbl) as HTMLButtonElement;
   p2Btn.addEventListener("click", () => {
     void (async () => {
-      if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
+      if (!kiBereit()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
       p2Btn.disabled = true; p2Lbl.textContent = "Erzeuge…";
       try {
         const r = await generateAiPreset2(p2Insp.value, undefined, p2Ctx.checked ? vierW() : null);
@@ -634,7 +634,7 @@ export function mountWordbank(root: HTMLElement): void {
   const p2UpBtn = el("button", {}, icon("flask"), " ", p2UpLbl) as HTMLButtonElement;
   p2UpBtn.addEventListener("click", () => {
     void (async () => {
-      if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
+      if (!kiBereit()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
       const label = (loadActiveBankLabel() || "").trim();
       const bank = loadBank();
       const n = bankEntryCount(bank);
@@ -708,7 +708,7 @@ export function mountWordbank(root: HTMLElement): void {
   const batchBtn = el("button", { class: "primary" }, icon("flask"), " ", batchLbl) as HTMLButtonElement;
   batchBtn.addEventListener("click", () => {
     void (async () => {
-      if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
+      if (!kiBereit()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
       const ids = Object.keys(batchChks).filter((id) => batchChks[id]!.checked);
       if (!ids.length) { batchInfo.textContent = "Nichts ausgewählt."; return; }
       batchBtn.disabled = true; let done = 0, failed = 0;

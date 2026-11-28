@@ -17,7 +17,7 @@ import { el, button, select, field } from "./dom";
 import { icon } from "./icons";
 import { leseBilddatei } from "../features/zeitungsbilder";
 import { appendToPersistentCorpus, loadPersistentCorpus } from "../corpus";
-import { loadAiKey, callClaudeBild, isOnline } from "../features/ki";
+import { callClaudeBild, isOnline, kiBereit } from "../features/ki";
 import {
   baueAbschriftPrompt, leseAbschrift, maxTokenAbschrift, zerlegeDatenUrl, bildTokens,
 } from "../features/bildsammler";
@@ -117,7 +117,7 @@ export function baueAbschrift(): HTMLElement {
   wegBtn.addEventListener("click", () => { text.value = ""; standZeigen(); status.textContent = ""; });
 
   lesBtn.addEventListener("click", () => {
-    if (!loadAiKey()) { status.textContent = "Die Abschrift braucht einen API-Schlüssel (Studio ▸ Einstellungen ▸ KI-Zugang)."; return; }
+    if (!kiBereit()) { status.textContent = "Die Abschrift braucht einen API-Schlüssel (Studio ▸ Einstellungen ▸ KI-Zugang)."; return; }
     if (!isOnline()) { status.textContent = "Offline — die Abschrift braucht eine Verbindung."; return; }
     dateiWahl.value = "";
     dateiWahl.click();

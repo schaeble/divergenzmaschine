@@ -1,7 +1,7 @@
 // Werkstatt-Tab: aus dem Maschinen-Rohtext in drei Stufen eine Kurzgeschichte.
 import { el, field, select, button } from "./dom";
 import { icon } from "./icons";
-import { loadAiKey, callClaude, callClaudeStream, isOnline, extractJson } from "../features/ki";
+import { callClaude, callClaudeStream, isOnline, extractJson, kiBereit } from "../features/ki";
 import { loadTreasury, addToTreasury } from "../features/treasury";
 import { loadActiveBankLabel } from "../wordbank";
 import { openReader } from "./reader";
@@ -163,7 +163,7 @@ export function mountWorkshop(root: HTMLElement): void {
   let diffBaseOverride: { text: string; label: string } | null = null;
 
   const run = async (btn: HTMLButtonElement, lbl: HTMLElement, def: string, fn: (signal: AbortSignal) => Promise<void>): Promise<void> => {
-    if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
+    if (!kiBereit()) { alert("Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen."); return; }
     if (!isOnline()) { status.textContent = "Keine Internetverbindung — KI-Funktionen sind offline nicht verfügbar."; return; }
     btn.disabled = true; lbl.textContent = "Sende an KI…"; status.textContent = "";
     ac = new AbortController(); cancelBtn.style.display = "";

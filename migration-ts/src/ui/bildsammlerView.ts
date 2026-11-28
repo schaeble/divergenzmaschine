@@ -18,7 +18,7 @@ import { el, button, select, field } from "./dom";
 import { icon } from "./icons";
 import { leseBilddatei } from "../features/zeitungsbilder";
 import { appendToPersistentCorpus, loadPersistentCorpus } from "../corpus";
-import { loadAiKey, callClaudeBild, extractJson, isOnline } from "../features/ki";
+import { callClaudeBild, extractJson, isOnline, kiBereit } from "../features/ki";
 import {
   bauePrompt, leseErnte, beute, maxToken, schaetzeLauf, zerlegeDatenUrl, bildTokens,
   SAETZE_VORGABE, ladeBildvorrat, sichereBildvorrat, mischeBildvorrat, leereBildvorrat,
@@ -269,7 +269,7 @@ export function baueBildsammler(): HTMLElement {
   wegBtn.addEventListener("click", () => { ernten = []; zeichne(); status.textContent = ""; });
 
   waehlBtn.addEventListener("click", () => {
-    if (!loadAiKey()) { status.textContent = "Der Bildsammler braucht einen API-Schlüssel (Studio ▸ Einstellungen ▸ KI-Zugang)."; return; }
+    if (!kiBereit()) { status.textContent = "Der Bildsammler braucht einen API-Schlüssel (Studio ▸ Einstellungen ▸ KI-Zugang)."; return; }
     if (!isOnline()) { status.textContent = "Offline — der Bildsammler braucht eine Verbindung."; return; }
     dateiWahl.value = "";
     dateiWahl.click();

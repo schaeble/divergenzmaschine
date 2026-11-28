@@ -321,9 +321,9 @@ export function runRanking(bank: Bank, input: GenInput, model: MarkovModel | und
 }
 
 // KI-Ranking: N Varianten offline erzeugen, von Claude literarisch bewerten.
-import { callClaude, loadAiKey } from "../features/ki";
+import { callClaude, kiBereit } from "../features/ki";
 export async function runAiRanking(bank: Bank, input: GenInput, model: MarkovModel | undefined, N = 50, topK = 10): Promise<Ranking> {
-  if (!loadAiKey()) throw new Error("Bitte zuerst im KI-Tab einen API-Schlüssel hinterlegen.");
+  if (!kiBereit()) throw new Error("Bitte zuerst im KI-Tab einen API-Schlüssel hinterlegen.");
   N = Math.max(3, Math.min(100, N | 0));
   const seen = new Set<string>(); const texts: string[] = []; let guard = 0;
   while (texts.length < N && guard++ < N * 4) { const t = buildStory(bank, input, model); if (!t || seen.has(t)) continue; seen.add(t); texts.push(t); }

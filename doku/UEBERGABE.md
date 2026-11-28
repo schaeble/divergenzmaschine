@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.392.0**, Zweig `typescript-migration`.
+Stand: **v4.393.0**, Zweig `typescript-migration`.
 
 ---
 
@@ -205,6 +205,21 @@ der Auswahlliste — entweder aufnehmen oder entfernen.)
 **Acht Stellschrauben** (`knobs.ts`), Vorgaben:
 Fügeteil-Deckel 25 %, 4W-Deckel 2×, Nachlege-Abstand 12, Erzählbogen 100 %,
 Ton-Einschübe 100 %, Korpus-Bausteine 0, Phrasensperre 5 Wörter, Satzlänge 9.
+
+**KI-Anbieter** (seit 4.393.0): Studio ▸ Einstellungen ▸ KI-Zugang wählt
+zwischen Anthropic und **Lokal** (LM Studio, Ollama — alles mit OpenAI-
+Schnittstelle `/v1/chat/completions`, Vorgabe `http://localhost:1234/v1`).
+Die Weiche sitzt allein in `features/ki.ts`: `callClaude*` bleiben die
+Aufrufnamen, lokal geht derselbe Auftrag an `callLokal`. Freigaben prüfen
+`kiBereit()` statt `loadAiKey()`; `isOnline()` ist lokal immer wahr. Lokal:
+kein Prefill (vorangestellt ergäbe es „{{"), `enable_thinking:false` wird
+mitgeschickt, `<think>`-Blöcke werden herausgeschnitten, max_tokens bekommt
+2048 Reserve. Der Lehrer bucht lokale Läufe nicht ins Kostenkonto; seine
+Modellwahl gilt nur für Anthropic. Bilder (Bildsammler, Abschrift) gehen als
+`image_url` — klappt nur mit Vision-Modell. **Ungeprüft gegen ein echtes LM
+Studio** — geprüft nur gegen einen nachgebauten Server (Denkblock, Streaming,
+Kontext- und Verbindungsfehler). Browserseitig nötig: CORS in LM Studio an,
+Chrome fragt ggf. nach „Zugriff aufs lokale Netzwerk".
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,

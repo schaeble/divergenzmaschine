@@ -1,6 +1,12 @@
-// KI-Anbindung (Anthropic). Der API-Schlüssel bleibt ausschließlich lokal
-// (localStorage) und wird nur an api.anthropic.com gesendet — wie im Original.
-// Nicht offline testbar (echte API-Calls).
+// KI-Anbindung. Zwei Anbieter:
+//  · „anthropic" — der API-Schlüssel bleibt ausschließlich lokal (localStorage)
+//    und wird nur an api.anthropic.com gesendet — wie im Original.
+//  · „lokal" — ein Sprachmodell auf dem eigenen Rechner (LM Studio, Ollama oder
+//    alles, was die OpenAI-Schnittstelle /v1/chat/completions spricht). Kein
+//    Schlüssel, keine Kosten, keine Internetverbindung nötig; der Text verlässt
+//    den Rechner nicht.
+// Alle Aufrufer bleiben bei callClaude/callClaudeEx/callClaudeStream/
+// callClaudeBild; die Weiche sitzt hier. Nicht offline testbar (echte Aufrufe).
 
 const AI_KEY = "divergenz_ai_key_v1";
 const AI_MODEL = "divergenz_ai_model_v1";
@@ -13,8 +19,177 @@ export function saveAiModel(m: string): void { try { localStorage.setItem(AI_MOD
 
 interface Msg { role: "user" | "assistant"; content: string; }
 
+// ── Anbieterwahl ─────────────────────────────────────────────────────────────
+export type KiAnbieter = "anthropic" | "lokal";
+const AI_ANBIETER = "divergenz_ai_anbieter_v1";
+const AI_LOKAL_URL = "divergenz_ai_lokal_url_v1";
+const AI_LOKAL_MODELL = "divergenz_ai_lokal_modell_v1";
+/** LM Studio lauscht von Haus aus hier. Ollama: http://localhost:11434/v1 */
+export const LOKAL_URL_VORGABE = "http://localhost:1234/v1";
+
+export function loadAnbieter(): KiAnbieter {
+  try { return localStorage.getItem(AI_ANBIETER) === "lokal" ? "lokal" : "anthropic"; } catch { return "anthropic"; }
+}
+export function saveAnbieter(a: KiAnbieter): void { try { localStorage.setItem(AI_ANBIETER, a); } catch { /* voll */ } }
+export function loadLokalUrl(): string {
+  try { return localStorage.getItem(AI_LOKAL_URL) || LOKAL_URL_VORGABE; } catch { return LOKAL_URL_VORGABE; }
+}
+export function saveLokalUrl(u: string): void {
+  try { localStorage.setItem(AI_LOKAL_URL, (u || "").trim().replace(/\/+$/, "") || LOKAL_URL_VORGABE); } catch { /* voll */ }
+}
+export function loadLokalModell(): string { try { return localStorage.getItem(AI_LOKAL_MODELL) || ""; } catch { return ""; } }
+export function saveLokalModell(m: string): void { try { localStorage.setItem(AI_LOKAL_MODELL, (m || "").trim()); } catch { /* voll */ } }
+
+export function kiLokal(): boolean { return loadAnbieter() === "lokal"; }
+/** Ist die KI benutzbar? Lokal braucht keinen Schlüssel — ob der Server läuft,
+ *  zeigt erst der Aufruf (oder „Verbindung testen"). */
+export function kiBereit(): boolean { return kiLokal() || !!loadAiKey(); }
+/** Kurzname für Statuszeilen. */
+export function kiName(): string {
+  return kiLokal() ? `lokal · ${loadLokalModell() || "geladenes Modell"}` : loadAiModel();
+}
+
 export function isOnline(): boolean {
+  // Das lokale Modell braucht kein Internet — sonst sperrte ein abgezogenes
+  // Netzkabel genau den Weg, der ohne Netz funktioniert.
+  if (kiLokal()) return true;
   try { return navigator.onLine !== false; } catch { return true; }
+}
+
+// ── Lokaler Weg (OpenAI-kompatibel) ──────────────────────────────────────────
+type OATeil = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+interface LokalErgebnis { text: string; truncated: boolean; usage: { ein: number; aus: number } }
+
+/** Denkblöcke entfernen. Qwen & Co. schreiben ihr Nachdenken je nach
+ *  LM-Studio-Einstellung als <think>…</think> in den Text. Ein offener Block ohne
+ *  Ende heißt: Das Modell denkt noch (oder wurde dabei abgeschnitten). */
+export function ohneDenken(s: string): string {
+  let t = (s || "").replace(/<think>[\s\S]*?<\/think>/g, "");
+  const offen = t.indexOf("<think>");
+  if (offen !== -1) t = t.slice(0, offen);
+  return t.replace(/^\s+/, "");
+}
+
+function lokalFehler(e: unknown, url: string): Error {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/failed to fetch|networkerror|load failed|fetch/i.test(m)) {
+    return new Error(`Lokales Modell nicht erreichbar unter ${url}.\n`
+      + "Prüfen: LM Studio ▸ Developer ▸ Server läuft (Status „Running“), dort „Enable CORS“ eingeschaltet, "
+      + "ein Modell geladen. Fragt der Browser nach Zugriff auf Geräte im lokalen Netzwerk: zulassen.");
+  }
+  return e instanceof Error ? e : new Error(m);
+}
+
+async function lokalFehlertext(res: Response): Promise<string> {
+  let msg = `HTTP ${res.status}`;
+  try {
+    const e = await res.json() as { error?: string | { message?: string } };
+    if (typeof e?.error === "string") msg = e.error;
+    else if (e?.error?.message) msg = e.error.message;
+  } catch { /* egal */ }
+  if (/context|n_ctx|too long|exceed/i.test(msg)) {
+    msg += "\nDas Kontextfenster ist zu klein. In LM Studio das Modell mit größerer Kontextlänge laden "
+      + "(mindestens 16384, besser 32768).";
+  }
+  return msg;
+}
+
+/** Ein Aufruf an /v1/chat/completions. Mit onDelta wird gestreamt. */
+async function callLokal(
+  content: string | OATeil[], maxTokens: number,
+  onDelta?: (chunk: string, full: string) => void, signal?: AbortSignal,
+): Promise<LokalErgebnis> {
+  const base = loadLokalUrl();
+  const url = base + "/chat/completions";
+  const modell = loadLokalModell();
+  const body: Record<string, unknown> = {
+    messages: [{ role: "user", content }],
+    // Reserve für Modelle, die trotz Abschaltung kurz nachdenken: Lokal kostet
+    // das nichts, ein am Limit abgebrochener Text dagegen den ganzen Lauf.
+    max_tokens: (maxTokens || 4096) + 2048,
+    temperature: 0.7,
+    stream: !!onDelta,
+    // Qwen3.x: Nachdenken abschalten. Server, die den Schalter nicht kennen,
+    // übergehen ihn; der Denkblock wird unten ohnehin herausgeschnitten.
+    chat_template_kwargs: { enable_thinking: false },
+  };
+  if (modell) body.model = modell;
+  if (onDelta) body.stream_options = { include_usage: true };
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw lokalFehler(e, base);
+  }
+  if (!res.ok) throw new Error(await lokalFehlertext(res));
+
+  let roh = "", denken = 0, finish = "", ein = 0, aus = 0;
+  if (onDelta && res.body) {
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", gezeigt = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith("data:")) continue;
+        const payload = t.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const ev = JSON.parse(payload) as {
+            choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[];
+            usage?: { prompt_tokens?: number; completion_tokens?: number };
+          };
+          const c = ev.choices?.[0];
+          if (c?.delta?.reasoning_content || c?.delta?.reasoning) denken++;
+          if (c?.delta?.content) {
+            roh += c.delta.content;
+            // Ein halb angekommenes „<thi" am Ende zurückhalten, bis klar ist,
+            // ob ein Denkblock beginnt — sonst blitzt es kurz in der Anzeige auf.
+            const sichtbar = ohneDenken(roh).replace(/<(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?$/, "");
+            if (sichtbar !== gezeigt) { onDelta(sichtbar.slice(gezeigt.length), sichtbar); gezeigt = sichtbar; }
+          }
+          if (c?.finish_reason) finish = c.finish_reason;
+          if (ev.usage) { ein = ev.usage.prompt_tokens || ein; aus = ev.usage.completion_tokens || aus; }
+        } catch { /* Zeile überspringen */ }
+      }
+    }
+  } else {
+    const data = await res.json() as {
+      choices?: { message?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const c = data.choices?.[0];
+    roh = c?.message?.content || "";
+    if (c?.message?.reasoning_content) denken++;
+    finish = c?.finish_reason || "";
+    ein = data.usage?.prompt_tokens || 0; aus = data.usage?.completion_tokens || 0;
+  }
+  const text = ohneDenken(roh).trim();
+  const truncated = finish === "length";
+  if (!text) {
+    throw new Error(truncated && (denken || roh.includes("<think>"))
+      ? "Das lokale Modell hat das Token-Budget mit Nachdenken verbraucht, bevor Text kam. "
+        + "In LM Studio beim Modell das Nachdenken (Thinking/Reasoning) abschalten."
+      : `Antwort ohne Text vom lokalen Modell (finish_reason ${finish || "unbekannt"}).`);
+  }
+  return { text, truncated, usage: { ein, aus } };
+}
+
+/** Verbindung prüfen: fragt /v1/models ab und liefert die Modellnamen. */
+export async function lokalModelle(url?: string): Promise<string[]> {
+  const base = (url || loadLokalUrl()).trim().replace(/\/+$/, "");
+  let res: Response;
+  try { res = await fetch(base + "/models"); } catch (e) { throw lokalFehler(e, base); }
+  if (!res.ok) throw new Error(await lokalFehlertext(res));
+  const data = await res.json() as { data?: { id?: string }[] };
+  return (data.data || []).map((m) => String(m.id || "")).filter(Boolean);
 }
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -91,6 +266,10 @@ async function callClaudeRaw(promptText: string, maxTokens?: number, prefill?: s
 
 /** Wie callClaude, meldet aber zusätzlich, ob die Antwort am Token-Limit abgeschnitten wurde. */
 export async function callClaudeEx(promptText: string, maxTokens?: number, prefill?: string | null): Promise<{ text: string; truncated: boolean }> {
+  // Lokal ohne Prefill: Nicht jeder Server setzt eine angefangene
+  // Assistentenantwort fort, und vorangestellt ergäbe es „{{". extractJson sucht
+  // die erste Klammer ohnehin selbst.
+  if (kiLokal()) { const r = await callLokal(promptText, maxTokens || 4096); return { text: r.text, truncated: r.truncated }; }
   const isParamProblem = (m: string): boolean => /thinking|unexpected|unsupported|not supported|invalid/i.test(m);
   const isPrefillProblem = (m: string): boolean => /prefill/i.test(m);
 
@@ -128,6 +307,8 @@ export async function callClaudeStream(
   promptText: string, maxTokens: number, onDelta: (chunk: string, full: string) => void,
   signal?: AbortSignal, modell?: string,
 ): Promise<{ text: string; truncated: boolean; usage: { ein: number; aus: number } }> {
+  // Lokal gilt das geladene Modell; eine Modellwahl für Anthropic (`modell`) zählt dort nicht.
+  if (kiLokal()) return callLokal(promptText, maxTokens || 4096, onDelta, signal);
   if (!loadAiKey()) throw new Error("Kein API-Schlüssel hinterlegt.");
   const model = modell || loadAiModel();
   const body = {
@@ -193,6 +374,13 @@ export async function callClaudeBild(
   promptText: string, bild: { media: string; daten: string },
   maxTokens: number, modell?: string, signal?: AbortSignal,
 ): Promise<{ text: string; truncated: boolean; usage: { ein: number; aus: number } }> {
+  if (kiLokal()) {
+    // Nur Modelle mit Bildverständnis (Vision) können das; sonst meldet der Server einen Fehler.
+    return callLokal([
+      { type: "image_url", image_url: { url: `data:${bild.media};base64,${bild.daten}` } },
+      { type: "text", text: promptText },
+    ], maxTokens || 2048, undefined, signal);
+  }
   if (!loadAiKey()) throw new Error("Kein API-Schlüssel hinterlegt.");
   const body = {
     model: modell || loadAiModel(),

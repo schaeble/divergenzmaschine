@@ -72,7 +72,10 @@ import { trageUrteilEin, neigung, abneigung, ladeGeschmack, REGLER_NAME } from "
 import { schwaecheLivePools } from "../features/livepools";
 import { VERSION as DM_VERSION } from "../version";
 import { THEMES, loadTheme, applyTheme, loadAccent, saveAccent, applyAccent } from "../features/theme";
-import { loadAiKey, saveAiKey, loadAiModel, saveAiModel } from "../features/ki";
+import {
+  loadAiKey, saveAiKey, loadAiModel, saveAiModel, loadAnbieter, saveAnbieter, type KiAnbieter,
+  loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE,
+} from "../features/ki";
 import { storageReport, lesePosten, formatBytes } from "../features/storage-status";
 import { loadFont, loadFontSize, saveFontPrefs, applyStoryFont } from "../features/fonts";
 import { runProbe, runRanking, bestOf, type Ranking } from "../generation/scoring";
@@ -2611,20 +2614,78 @@ export function mountStudio(root: HTMLElement): void {
   const themePanel = el("div", { style: "display:none" },
     field("Farb-Theme", themeSel),
     field("Eigene Akzentfarbe", el("div", { class: "btnrow" }, accentIn, accentReset)));
-  // KI-Zugang (Schlüssel bleibt lokal, Aufrufe nur an api.anthropic.com)
+  // KI-Zugang: Anthropic (Schlüssel bleibt lokal, Aufrufe nur an api.anthropic.com)
+  // oder ein lokales Modell (LM Studio u. a., OpenAI-kompatibel, ohne Schlüssel).
+  const anbieterSel = select("f-ki-anbieter", [
+    ["anthropic", "Anthropic (Claude, über das Internet)"],
+    ["lokal", "Lokal (LM Studio / Ollama auf diesem Rechner)"],
+  ], loadAnbieter());
   const keyIn = el("input", { type: "password", placeholder: "sk-ant-…", value: loadAiKey() }) as HTMLInputElement;
   const modelIn = el("input", { placeholder: "Modell", value: loadAiModel() }) as HTMLInputElement;
+  const lokalUrlIn = el("input", { placeholder: LOKAL_URL_VORGABE, value: loadLokalUrl() }) as HTMLInputElement;
+  const lokalListe = el("datalist", { id: "f-ki-lokal-modelle" });
+  const lokalModellIn = el("input", { placeholder: "leer = das in LM Studio geladene Modell", value: loadLokalModell(), list: "f-ki-lokal-modelle" }) as HTMLInputElement;
   const kiStatus = el("p", { class: "muted" }, "");
-  const setKiStatus = (): void => { kiStatus.textContent = loadAiKey() ? `Schlüssel hinterlegt · Modell: ${loadAiModel()}` : "Kein Schlüssel hinterlegt — KI-Funktionen sind inaktiv."; };
+  const setKiStatus = (): void => {
+    if (loadAnbieter() === "lokal") {
+      kiStatus.textContent = `Lokales Modell · ${loadLokalUrl()} · ${loadLokalModell() || "das geladene Modell"} — kein Schlüssel nötig, keine Kosten.`;
+    } else {
+      kiStatus.textContent = loadAiKey() ? `Schlüssel hinterlegt · Modell: ${loadAiModel()}` : "Kein Schlüssel hinterlegt — KI-Funktionen sind inaktiv.";
+    }
+  };
+  const anthropicTeil = el("div", {}, field("API-Schlüssel", keyIn), field("Modell", modelIn),
+    el("p", { class: "muted" }, "Wird nur lokal gespeichert und ausschließlich an api.anthropic.com gesendet. Jede Anfrage verbraucht Guthaben deines Kontos."));
+  const kiTestBtn = button("Verbindung testen");
+  const kiProbeBtn = button("Probesatz");
+  const lokalTeil = el("div", {}, field("Server-Adresse", lokalUrlIn), field("Modell", lokalModellIn), lokalListe,
+    el("div", { class: "btnrow" }, kiTestBtn, kiProbeBtn),
+    el("p", { class: "muted" },
+      "LM Studio: Reiter „Developer“ ▸ Server starten, „Enable CORS“ einschalten, Modell mit Kontextlänge "
+      + "16384 oder mehr laden und beim Modell das Nachdenken (Thinking) abschalten. Der Text verlässt den Rechner nicht. "
+      + "Fragt der Browser nach Zugriff auf Geräte im lokalen Netzwerk: zulassen. Ollama: http://localhost:11434/v1."));
+  const zeigeAnbieter = (): void => {
+    const lokal = anbieterSel.value === "lokal";
+    anthropicTeil.style.display = lokal ? "none" : "";
+    lokalTeil.style.display = lokal ? "" : "none";
+    keyClear.style.display = lokal ? "none" : "";
+  };
+  anbieterSel.addEventListener("change", () => { saveAnbieter(anbieterSel.value as KiAnbieter); zeigeAnbieter(); setKiStatus(); });
+  kiTestBtn.addEventListener("click", () => {
+    saveLokalUrl(lokalUrlIn.value); lokalUrlIn.value = loadLokalUrl();
+    kiStatus.textContent = "Frage den Server…";
+    void lokalModelle().then((ids) => {
+      lokalListe.innerHTML = "";
+      for (const id of ids) lokalListe.append(el("option", { value: id }));
+      if (!lokalModellIn.value.trim() && ids.length === 1) { lokalModellIn.value = ids[0]!; saveLokalModell(ids[0]!); }
+      kiStatus.textContent = ids.length
+        ? `Verbunden. ${ids.length} Modell${ids.length === 1 ? "" : "e"}: ${ids.join(", ")}`
+        : "Verbunden, aber kein Modell geladen — in LM Studio ein Modell laden.";
+    }).catch((e: unknown) => { kiStatus.textContent = "Keine Verbindung: " + (e instanceof Error ? e.message : String(e)); });
+  });
+  kiProbeBtn.addEventListener("click", () => {
+    saveLokalUrl(lokalUrlIn.value); saveLokalModell(lokalModellIn.value);
+    const vorher = loadAnbieter(); saveAnbieter("lokal");
+    kiStatus.textContent = "Das Modell schreibt…";
+    const t0 = performance.now();
+    void callClaudeEx("Schreibe genau einen deutschen Satz über einen Leuchtturm im Nebel. Nur den Satz.", 200)
+      .then((r) => { kiStatus.textContent = `Antwort nach ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.text}`; })
+      .catch((e: unknown) => { kiStatus.textContent = "Fehlgeschlagen: " + (e instanceof Error ? e.message : String(e)); })
+      .finally(() => saveAnbieter(vorher));
+  });
   const keySave = button("Speichern");
-  keySave.addEventListener("click", () => { saveAiKey(keyIn.value.trim()); saveAiModel(modelIn.value.trim()); setKiStatus(); });
+  keySave.addEventListener("click", () => {
+    saveAnbieter(anbieterSel.value as KiAnbieter);
+    saveAiKey(keyIn.value.trim()); saveAiModel(modelIn.value.trim());
+    saveLokalUrl(lokalUrlIn.value); lokalUrlIn.value = loadLokalUrl(); saveLokalModell(lokalModellIn.value);
+    setKiStatus();
+  });
   const keyClear = button("Schlüssel löschen", "danger");
   keyClear.addEventListener("click", () => { saveAiKey(""); keyIn.value = ""; setKiStatus(); });
+  zeigeAnbieter();
   setKiStatus();
   const kiPanel = el("div", { style: "display:none" },
-    field("API-Schlüssel", keyIn), field("Modell", modelIn),
-    el("div", { class: "btnrow" }, keySave, keyClear), kiStatus,
-    el("p", { class: "muted" }, "Wird nur lokal gespeichert und ausschließlich an api.anthropic.com gesendet. Jede Anfrage verbraucht Guthaben deines Kontos."));
+    field("Anbieter", anbieterSel), anthropicTeil, lokalTeil,
+    el("div", { class: "btnrow" }, keySave, keyClear), kiStatus);
 
   // Speicher-Reiter
   const memLine = el("p", { class: "muted" }, "…");

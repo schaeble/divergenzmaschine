@@ -10,7 +10,7 @@ import {
   wuerfleIdeenProfil,
   type IdeaProfile,
 } from "../features/ideaprofile";
-import { loadAiKey, callClaude, extractJson } from "../features/ki";
+import { callClaude, extractJson, kiBereit } from "../features/ki";
 import { liveCount, clearLivePools } from "../features/livepools";
 import { mountAssoc } from "./assocView";
 
@@ -156,7 +156,7 @@ export function mountIdeas(root: HTMLElement): void {
   const profBtn = el("button", {}, icon("flask"), " ", profLbl);
   profBtn.addEventListener("click", () => {
     void (async () => {
-      if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte im KI-Tab hinterlegen."); return; }
+      if (!kiBereit()) { alert("Kein API-Schlüssel — bitte im KI-Tab hinterlegen."); return; }
       profBtn.disabled = true; const old = profLbl.textContent; profLbl.textContent = "Erzeuge…";
       try {
         const nm = nameIn.value.trim() || "Idee";

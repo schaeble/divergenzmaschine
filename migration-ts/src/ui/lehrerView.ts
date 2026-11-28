@@ -12,7 +12,7 @@ import { el, button, select, field } from "./dom";
 import { icon } from "./icons";
 import { addToTreasury } from "../features/treasury";
 import { openReader } from "./reader";
-import { loadAiKey, saveAiKey, callClaudeStream, isOnline } from "../features/ki";
+import { loadAiKey, saveAiKey, callClaudeStream, isOnline, kiBereit, kiLokal, kiName } from "../features/ki";
 import {
   AUFTRAEGE, auftragVon, bauePrompt, schaetzeTokens, maxToken,
   MODELLE, modellVon, PREIS_STAND, kostenUsd, euro,
@@ -127,7 +127,10 @@ export function mountLehrer(root: HTMLElement): void {
     // wahrscheinliche. Nur den günstigen zu nennen wäre eine Beschönigung.
     const hoch = kostenUsd(ein, aus, m);
     const mittel = kostenUsd(ein, Math.round(aus * 0.6), m);
-    schaetzung.textContent = text
+    schaetzung.textContent = text && kiLokal()
+      ? `Lokales Modell (${kiName()}): ≈ ${ein} Token hin, bis zu ${aus} zurück — keine Kosten. `
+        + "Die Modellwahl oben gilt nur für Anthropic."
+      : text
       ? `Schätzung: rund ${euro(mittel, kurs)}, höchstens ${euro(hoch, kurs)} für diesen Lauf `
         + `(≈ ${ein} Token hin, bis zu ${aus} zurück; gerechnet mit ${m.ein} $ / ${m.aus} $ je Mio. Token, `
         + `Stand ${PREIS_STAND}, Kurs ${kurs} €/$). Token- und Preisangaben sind geschätzt — `
@@ -217,7 +220,7 @@ export function mountLehrer(root: HTMLElement): void {
       wunsch.focus();
       return;
     }
-    if (!loadAiKey()) { status.textContent = "Kein API-Schlüssel hinterlegt (unten aufklappen)."; return; }
+    if (!kiBereit()) { status.textContent = "Kein API-Schlüssel hinterlegt (unten aufklappen)."; return; }
     if (!isOnline()) { status.textContent = "Offline — der Lehrer braucht eine Verbindung."; return; }
 
     const m = modellVon(modellSel.value);
@@ -242,6 +245,13 @@ export function mountLehrer(root: HTMLElement): void {
         zeigeErgebnis();
         // Mit den ECHTEN Zahlen buchen, nicht mit der Schätzung — sonst trüge
         // das Konto den Fehler der Schätzung dauerhaft mit.
+        // Lokal kostet nichts — ins Konto gehört der Lauf dann nicht, sonst
+        // stünde dort ein Betrag, den nie jemand berechnet.
+        if (kiLokal()) {
+          status.textContent = (r.truncated ? "Am Token-Limit abgeschnitten. " : "Fertig. ")
+            + `Dieser Lauf (${kiName()}): ${r.usage.ein} + ${r.usage.aus} Token, keine Kosten.`;
+          return;
+        }
         konto = bucheKonto(konto, r.usage.ein, r.usage.aus, m);
         sichereKonto(konto);
         const kurs = parseFloat(kursIn.value) || 1;
@@ -250,7 +260,7 @@ export function mountLehrer(root: HTMLElement): void {
         kontoZeigen();
       } catch (e) {
         status.textContent = ac?.signal.aborted
-          ? "Abgebrochen — angefangene Token werden trotzdem berechnet."
+          ? (kiLokal() ? "Abgebrochen." : "Abgebrochen — angefangene Token werden trotzdem berechnet.")
           : "Fehlgeschlagen: " + (e instanceof Error ? e.message : String(e));
       } finally {
         losBtn.disabled = false; abbruch.style.display = "none"; ac = null;

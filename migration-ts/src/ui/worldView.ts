@@ -2,7 +2,7 @@
 import { el, button, select, textInput } from "./dom";
 import { icon } from "./icons";
 import { OMNI_PRESETS, OMNI_PRESET_LABELS, alleOmniProfile, profileToStudio, buildProfilePrompt, normalizeProfile, loadOmniUserPresets, saveOmniUserPreset, deleteOmniUserPreset, saveOmniStand, loadOmniStand, type CognitiveProfile } from "../features/omnikognition";
-import { loadAiKey, callClaude, extractJson } from "../features/ki";
+import { callClaude, extractJson, kiBereit } from "../features/ki";
 
 /** Über den Reiterwechsel hinweg gemerkt — siehe die Begründung am Aufbau. */
 let weltSchonGewuerfelt = false;
@@ -120,7 +120,7 @@ export function mountWorld(root: HTMLElement): void {
   const profBtn = el("button", {}, icon("flask"), " ", profLbl);
   profBtn.addEventListener("click", () => {
     void (async () => {
-      if (!loadAiKey()) { alert("Kein API-Schlüssel — bitte im KI-Tab hinterlegen."); return; }
+      if (!kiBereit()) { alert("Kein API-Schlüssel — bitte im KI-Tab hinterlegen."); return; }
       profBtn.disabled = true; const old = profLbl.textContent; profLbl.textContent = "Erzeuge…";
       try {
         const raw = await callClaude(buildProfilePrompt(nameIn.value.trim() || "ein Wesen"), 800);

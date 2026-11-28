@@ -1,6 +1,6 @@
 // Wortarchiv: gesammelte, per KI erzeugte Wort-/Phrasen-Kategorien, die dem
 // Preset-Assistenten als Import-Quelle dienen. Rein lokal gespeichert.
-import { loadAiKey, isOnline, callClaude, extractJson } from "./ki";
+import { isOnline, callClaude, extractJson, kiBereit } from "./ki";
 
 export interface ArchiveEntry { t: string; theme?: string; }
 export type Archive = Record<string, ArchiveEntry[]>;
@@ -67,7 +67,7 @@ export function archiveClearCat(cat: string): void { const a = loadArchive(); de
 
 export function archiveReady(): { ok: boolean; msg?: string } {
   if (!isOnline()) return { ok: false, msg: "Offline — das Wortarchiv braucht eine Internetverbindung." };
-  if (!loadAiKey()) return { ok: false, msg: "Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen." };
+  if (!kiBereit()) return { ok: false, msg: "Kein API-Schlüssel — bitte unter Studio ▸ Einstellungen ▸ KI-Zugang hinterlegen." };
   return { ok: true };
 }
 
