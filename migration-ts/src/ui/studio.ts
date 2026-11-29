@@ -2936,7 +2936,12 @@ export function mountStudio(root: HTMLElement): void {
     });
   };
 
+  // Während der Rückkehr in den Reiter stumm (4.394.1): Das Wiederherstellen
+  // der Regler wirft change-/input-Ereignisse, und viele davon erzeugen neu.
+  // Die Rückkehr soll aber den letzten Text zeigen — siehe Ende von mountStudio.
+  let generateStumm = false;
   const generate = (): void => {
+    if (generateStumm) return;
     // Erzählerbank: Der Bogen für DIESE Erzeugung — fest gewählt oder (nur
     // auf Wunsch) gewürfelt; bei „aus Preset" wird die Weiche abgeräumt und
     // der gespeicherte Preset-Bogen gilt. Vor der Erzeugung gesetzt, ist er
@@ -3602,6 +3607,17 @@ export function mountStudio(root: HTMLElement): void {
       localStorage.removeItem("dm_pending_ctx");
     }
   } catch { /* ignore */ }
+  // Vor dem Zufallsstart festhalten, ob das Studio in dieser Sitzung schon
+  // stand — dann ist dies eine Rückkehr in den Reiter (siehe Ende).
+  const rueckkehr = studioSchonGewuerfelt;
+  let letzterStudioText = "";
+  try { letzterStudioText = localStorage.getItem("dm_last_text") || ""; } catch { /* gesperrt */ }
+  let textBleibt = false;
+  try {
+    textBleibt = rueckkehr && !!letzterStudioText.trim()
+      && !localStorage.getItem("dm_pending_studio") && !(localStorage.getItem("dm_pending_text") || "").trim();
+  } catch { /* gesperrt */ }
+  if (textBleibt) generateStumm = true;
   // Übergabe aus Welt/Omnikognition (setzt Regler, Stärke, Wortbank)
   let pendingStudio: Record<string, unknown> | null = null;
   try { const s = localStorage.getItem("dm_pending_studio"); if (s) { pendingStudio = JSON.parse(s) as Record<string, unknown>; localStorage.removeItem("dm_pending_studio"); } } catch { /* ignore */ }
@@ -3752,6 +3768,24 @@ export function mountStudio(root: HTMLElement): void {
     nachTextwechsel();
     try { localStorage.setItem("dm_last_text", pendingText); } catch { /* voll */ }
     renderKling(readInput().form, pendingText);
+    refreshFeeds();
+  } else if (textBleibt) {
+    // 4.394.1, gemeldet: Wer aus der Werkstatt (oder einem anderen Reiter)
+    // ins Studio zurückging, bekam sofort eine NEUE Geschichte — dabei wollte
+    // er die Einstellungen prüfen oder den Urtext lesen, an dem die Werkstatt
+    // gearbeitet hat. Bei der Rückkehr steht deshalb der letzte Studiotext
+    // wieder da, mitsamt Bearbeitungen; neu erzeugt wird erst auf Knopfdruck.
+    // Beim ersten Aufbau der Sitzung und nach einer Übergabe mit neuen
+    // Einstellungen wird weiter erzeugt — dort ist ein neuer Text gewollt.
+    // Das Wiederherstellen hat verzögerte Läufe angestoßen — die Textlänge
+    // und die vier Gewichte warten je 180 ms und erzeugen dann neu (die Länge
+    // fand die Prüfbank). Beide fallen weg.
+    clearTimeout(emphTimer); clearTimeout(lenTimer);
+    generateStumm = false;
+    out.textContent = letzterStudioText;
+    baseText = letzterStudioText;
+    nachTextwechsel();
+    renderKling(readInput().form, letzterStudioText);
     refreshFeeds();
   } else {
     generate();

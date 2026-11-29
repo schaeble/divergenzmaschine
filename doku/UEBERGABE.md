@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.394.0**, Zweig `typescript-migration`.
+Stand: **v4.394.1**, Zweig `typescript-migration`.
 
 ---
 
@@ -246,6 +246,18 @@ Auftrag an die KI verbietet bei Autoren/Werken Zitate und Figurennamen.
 Prüfbank `test/kipreset.ts` (Erzeuger austauschbar über `setzeKiErzeuger`,
 ohne Netz). **Ungeprüft gegen die echte KI** — die Antwortform ist dieselbe
 wie beim Knopf „Preset 2.0 erzeugen" in der Wortbank.
+
+**Rückkehr ins Studio** (seit 4.394.1, gemeldet): `mountStudio` läuft bei
+JEDEM Reiterwechsel neu und endete mit `generate()` — wer aus der Werkstatt
+zurückkam, um Einstellungen zu prüfen oder den Urtext zu lesen, fand eine neue
+Geschichte. Jetzt: Bei der Rückkehr (Studio stand in dieser Sitzung schon,
+keine Übergabe `dm_pending_studio`/`dm_pending_text`, `dm_last_text` nicht
+leer) steht der letzte Studiotext wieder da. Während des Aufbaus ist
+`generate()` stumm (`generateStumm`), weil das Wiederherstellen der Regler
+change/input wirft; am Ende werden die verzögerten Läufe der Textlänge und der
+vier Gewichte (je 180 ms, `lenTimer`/`emphTimer`) gestrichen — den der Länge
+fand die Prüfbank `test/rueckkehr.ts`. Erster Aufbau und Übergaben erzeugen
+weiter.
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,
