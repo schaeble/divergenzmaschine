@@ -74,7 +74,8 @@ import { VERSION as DM_VERSION } from "../version";
 import { THEMES, loadTheme, applyTheme, loadAccent, saveAccent, applyAccent } from "../features/theme";
 import {
   loadAiKey, saveAiKey, loadAiModel, saveAiModel, loadAnbieter, saveAnbieter, type KiAnbieter,
-  loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE, kiBereit,
+  loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE,
+  lmsDenkenAbschaltbar, kiBereit,
 } from "../features/ki";
 import { KI_PRESET_ID, ladeKiPreset, speichereKiPreset, verwirfKiPreset, kiPresetLabel, erzeugeKiPreset, type KiPreset } from "../features/kiPreset";
 import { storageReport, lesePosten, formatBytes } from "../features/storage-status";
@@ -2738,6 +2739,14 @@ export function mountStudio(root: HTMLElement): void {
       kiStatus.textContent = ids.length
         ? `Verbunden. ${ids.length} Modell${ids.length === 1 ? "" : "e"}: ${ids.join(", ")}`
         : "Verbunden, aber kein Modell geladen — in LM Studio ein Modell laden.";
+      const m = lokalModellIn.value.trim();
+      if (!ids.length) return undefined;
+      if (!m) { kiStatus.textContent += " — Modellnamen eintragen, sonst lässt sich das Nachdenken nicht abschalten."; return undefined; }
+      return lmsDenkenAbschaltbar(loadLokalUrl(), m).then((aus) => {
+        kiStatus.textContent += aus
+          ? " — Nachdenken wird bei jeder Anfrage abgeschaltet (LM-Studio-Schnittstelle)."
+          : " — Nachdenken lässt sich hier nicht per Anfrage abschalten; ggf. in LM Studio ausschalten.";
+      });
     }).catch((e: unknown) => { kiStatus.textContent = "Keine Verbindung: " + (e instanceof Error ? e.message : String(e)); });
   });
   kiProbeBtn.addEventListener("click", () => {

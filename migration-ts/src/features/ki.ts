@@ -40,10 +40,12 @@ export function loadLokalUrl(): string {
   try { return localStorage.getItem(AI_LOKAL_URL) || LOKAL_URL_VORGABE; } catch { return LOKAL_URL_VORGABE; }
 }
 export function saveLokalUrl(u: string): void {
+  lmsMerkerLeeren();
   try { localStorage.setItem(AI_LOKAL_URL, (u || "").trim().replace(/\/+$/, "") || LOKAL_URL_VORGABE); } catch { /* voll */ }
 }
 export function loadLokalModell(): string { try { return localStorage.getItem(AI_LOKAL_MODELL) || ""; } catch { return ""; } }
 export function saveLokalModell(m: string): void {
+  lmsMerkerLeeren();
   try { localStorage.setItem(AI_LOKAL_MODELL, (m || "").trim()); } catch { /* voll */ }
   try { window.dispatchEvent(new Event(KI_ANBIETER_EVENT)); } catch { /* ohne Fenster */ }
 }
@@ -104,8 +106,125 @@ async function lokalFehlertext(res: Response): Promise<string> {
   return msg;
 }
 
-/** Ein Aufruf an /v1/chat/completions. Mit onDelta wird gestreamt. */
+// ── LM Studios eigene Schnittstelle (/api/v1/chat) ───────────────────────────
+// Über /v1/chat/completions übergeht LM Studio (0.4.x) jeden Wunsch, das
+// Nachdenken abzuschalten — es gilt, was beim Laden des Modells eingestellt war,
+// und „Enable Thinking“ springt bei jedem Laden wieder an. Gemessen bei Qwen3.6:
+// 27–31 s statt 1,2 s für einen Satz. Die eigene Schnittstelle nimmt dagegen
+// reasoning:"off" pro Anfrage an. Ob das Modell das kann, steht in
+// /api/v1/models unter capabilities.reasoning.allowed_options.
+
+/** „http://localhost:1234/v1“ → „http://localhost:1234“; sonst null (kein LM-Studio-Schema). */
+export function lmsWurzel(base: string): string | null {
+  const b = (base || "").trim().replace(/\/+$/, "");
+  return /\/v1$/.test(b) ? b.slice(0, -3) : null;
+}
+
+let lmsMerker: { schluessel: string; aus: boolean } | null = null;
+/** Kann der Server bei diesem Modell das Nachdenken pro Anfrage abschalten?
+ *  Nur LM Studio kennt /api/v1/models; Ollama & Co. liefern hier nein. */
+export async function lmsDenkenAbschaltbar(base?: string, modell?: string): Promise<boolean> {
+  const b = base || loadLokalUrl();
+  const m = (modell ?? loadLokalModell()).trim();
+  const wurzel = lmsWurzel(b);
+  if (!wurzel || !m) return false;
+  const schluessel = wurzel + "|" + m;
+  if (lmsMerker?.schluessel === schluessel) return lmsMerker.aus;
+  let aus = false;
+  try {
+    const res = await fetch(wurzel + "/api/v1/models");
+    if (res.ok) {
+      const d = await res.json() as { models?: { key?: string; capabilities?: { reasoning?: { allowed_options?: string[] } } }[] };
+      const eintrag = (d.models || []).find((x) => x.key === m);
+      aus = !!eintrag?.capabilities?.reasoning?.allowed_options?.includes("off");
+    }
+  } catch { /* kein LM Studio oder nicht erreichbar → OpenAI-Weg */ }
+  lmsMerker = { schluessel, aus };
+  return aus;
+}
+/** Für Prüfstand und „Verbindung testen“: Merker verwerfen. */
+export function lmsMerkerLeeren(): void { lmsMerker = null; }
+
+async function callLmsNativ(
+  wurzel: string, modell: string, content: string | OATeil[], maxTokens: number,
+  onDelta?: (chunk: string, full: string) => void, signal?: AbortSignal,
+): Promise<LokalErgebnis | "nicht-moeglich"> {
+  const input = typeof content === "string" ? content : content.map((t) => t.type === "text"
+    ? { type: "text", content: t.text }
+    : { type: "image", data_url: t.image_url.url });
+  const max = maxTokens || 4096;
+  const body = { model: modell, input, reasoning: "off", max_output_tokens: max, temperature: 0.7, stream: !!onDelta, store: false };
+  let res: Response;
+  try {
+    res = await fetch(wurzel + "/api/v1/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw lokalFehler(e, wurzel + "/v1");
+  }
+  // Ältere LM-Studio-Fassung oder abgelehnte Einstellung: still auf den OpenAI-Weg.
+  if (res.status === 404 || res.status === 400 || res.status === 405) {
+    lmsMerker = { schluessel: wurzel + "|" + modell, aus: false };
+    return "nicht-moeglich";
+  }
+  if (!res.ok) throw new Error(await lokalFehlertext(res));
+
+  type Ausgabe = { type?: string; content?: string };
+  type Ergebnis = { output?: Ausgabe[]; stats?: { input_tokens?: number; total_output_tokens?: number } };
+  let roh = "", ein = 0, aus = 0, fehler = "";
+  const nimmErgebnis = (r?: Ergebnis): void => {
+    if (!r) return;
+    if (!roh) roh = (r.output || []).filter((o) => o.type === "message").map((o) => o.content || "").join("");
+    ein = r.stats?.input_tokens || ein; aus = r.stats?.total_output_tokens || aus;
+  };
+  if (onDelta && res.body) {
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", gezeigt = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith("data:")) continue;
+        try {
+          const ev = JSON.parse(t.slice(5).trim()) as { type?: string; content?: string; result?: Ergebnis; error?: { message?: string } };
+          if (ev.type === "message.delta" && ev.content) {
+            roh += ev.content;
+            const sichtbar = ohneDenken(roh).replace(/<(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?$/, "");
+            if (sichtbar !== gezeigt) { onDelta(sichtbar.slice(gezeigt.length), sichtbar); gezeigt = sichtbar; }
+          } else if (ev.type === "chat.end") nimmErgebnis(ev.result);
+          else if (ev.type === "error") fehler = ev.error?.message || "Fehler im lokalen Modell";
+        } catch { /* Zeile überspringen */ }
+      }
+    }
+  } else {
+    nimmErgebnis(await res.json() as Ergebnis);
+  }
+  const text = ohneDenken(roh).trim();
+  if (!text) throw new Error(fehler || "Antwort ohne Text vom lokalen Modell.");
+  return { text, truncated: aus >= max, usage: { ein, aus } };
+}
+
+/** Ein Aufruf ans lokale Modell. Bei LM Studio mit abschaltbarem Nachdenken über
+ *  /api/v1/chat (reasoning off), sonst über /v1/chat/completions. Mit onDelta wird gestreamt. */
 async function callLokal(
+  content: string | OATeil[], maxTokens: number,
+  onDelta?: (chunk: string, full: string) => void, signal?: AbortSignal,
+): Promise<LokalErgebnis> {
+  const wurzel = lmsWurzel(loadLokalUrl());
+  const modellName = loadLokalModell();
+  if (wurzel && modellName && await lmsDenkenAbschaltbar()) {
+    const r = await callLmsNativ(wurzel, modellName, content, maxTokens, onDelta, signal);
+    if (r !== "nicht-moeglich") return r;
+  }
+  return callOpenAiLokal(content, maxTokens, onDelta, signal);
+}
+
+/** Ein Aufruf an /v1/chat/completions (Ollama, ältere LM-Studio-Fassungen …). */
+async function callOpenAiLokal(
   content: string | OATeil[], maxTokens: number,
   onDelta?: (chunk: string, full: string) => void, signal?: AbortSignal,
 ): Promise<LokalErgebnis> {

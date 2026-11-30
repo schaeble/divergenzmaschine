@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.394.1**, Zweig `typescript-migration`.
+Stand: **v4.395.0**, Zweig `typescript-migration`.
 
 ---
 
@@ -220,6 +220,15 @@ Modellwahl gilt nur für Anthropic. Bilder (Bildsammler, Abschrift) gehen als
 Studio** — geprüft nur gegen einen nachgebauten Server (Denkblock, Streaming,
 Kontext- und Verbindungsfehler). Browserseitig nötig: CORS in LM Studio an,
 Chrome fragt ggf. nach „Zugriff aufs lokale Netzwerk".
+**LM-Studio-Weg (4.395.0):** LM Studio 0.4.x übergeht über
+/v1/chat/completions jeden Wunsch, das Nachdenken abzuschalten (Bug-Tracker
+#1990; „Enable Thinking“ springt bei jedem Laden wieder an). Deshalb fragt
+`lmsDenkenAbschaltbar()` einmal `/api/v1/models` ab; steht beim Modell
+`capabilities.reasoning.allowed_options` mit "off", geht jeder Auftrag an
+`/api/v1/chat` mit `reasoning:"off"` (SSE: message.delta, chat.end mit stats).
+Sonst, ohne Modellnamen, bei fremder Adresse oder 400/404/405: Rückfall auf
+den OpenAI-Weg. Geprüft gegen nachgebauten Server (13 Fälle inkl. 4 Gegentests),
+nicht gegen echtes LM Studio.
 **Falle (4.393.1):** Der Service Worker darf Anfragen an localhost/private
 Adressen NICHT selbst holen — aus dem Worker heraus kann der Browser die
 Freigabe nicht erfragen und verweigert still („Permission was denied … loopback
