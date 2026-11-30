@@ -106,6 +106,19 @@ export function mountStudio(root: HTMLElement): void {
   const when = textInput("f-when", "Wann?", "vor langer Zeit");
   const who = textInput("f-who", "Wer? (mehrere durch Komma = Dialog)", "Baucis, Philemon");
   const what = textInput("f-what", "Was passiert?", "ein Wunder geschieht");
+  // Der letzte Studiotext für Werkstatt, Diagnose & Co. — und daneben die vier
+  // W, aus denen er entstand (4.395.1). Die Werkstatt schickt sie dem Gerüst
+  // mit, aber nur, wenn ihr Rohtext genau dieser Text ist; ein Text aus dem
+  // Verlauf oder einer Übergabe trägt keinen Kontext (die Felder können längst
+  // anderes zeigen).
+  const merkeText = (t: string, mitKontext: boolean): void => {
+    try {
+      localStorage.setItem("dm_last_text", t);
+      localStorage.setItem("dm_last_ctx", JSON.stringify(mitKontext
+        ? { text: t, where: where.value.trim(), when: when.value.trim(), who: who.value.trim(), what: what.value.trim() }
+        : { text: "" }));
+    } catch { /* voll */ }
+  };
   // ── Welt (4.373.0), in der Oberfläche „Gattung" ──────────────────────────
   // „Welt" heißt dort schon der Reiter des Weltensimulators und im einfachen
   // Kopf die Einteilung real/gehoben/irreal; ein drittes „Welt" hätte
@@ -1115,7 +1128,7 @@ export function mountStudio(root: HTMLElement): void {
       if (!src.trim()) { generate(); return; }
       out.textContent = enforceWordTarget(src, target, loadBank(), markov.value !== "off" ? buildModelFromCorpus(2) : undefined);
       nachTextwechsel();
-      try { localStorage.setItem("dm_last_text", out.textContent || ""); } catch { /* voll */ }
+      merkeText(out.textContent || "", true);
       refreshFeeds();
     } else if (form === "script" || form === "bericht" || form === "meldung") {
       // Beide bauen ihre Laenge beim Erzeugen, nicht nachtraeglich: Ein Bericht
@@ -1969,7 +1982,7 @@ export function mountStudio(root: HTMLElement): void {
   let popSpan: HTMLElement | null = null;
   const hidePop = (): void => { feedPop.style.display = "none"; popSpan = null; };
   document.addEventListener("click", (e) => { if (feedPop.style.display !== "none" && !feedPop.contains(e.target as Node) && (e.target as HTMLElement) !== popSpan) hidePop(); }, true);
-  const persistEdit = (): void => { try { localStorage.setItem("dm_last_text", out.textContent || ""); } catch { /* voll */ } };
+  const persistEdit = (): void => { merkeText(out.textContent || "", true); };
 
   // ── Undo-Verlauf fürs Editieren (letzte ~12 Textzustände) ──
   const undoStack: string[] = [];
@@ -2459,7 +2472,7 @@ export function mountStudio(root: HTMLElement): void {
     if (!item) return;
     out.textContent = item.txt;
     nachTextwechsel();
-    try { localStorage.setItem("dm_last_text", item.txt); } catch { /* voll */ }
+    merkeText(item.txt, false);
     renderKling(readInput().form, item.txt);
     refreshFeeds();
     const nov = item.novelty !== undefined ? ` · Neuheit ${Math.round(item.novelty * 100)}%` : "";
@@ -2990,7 +3003,7 @@ export function mountStudio(root: HTMLElement): void {
       renderTitel();
       ctxSichern();
       updVorrat();
-      try { localStorage.setItem("dm_last_text", out.textContent || ""); } catch { /* voll */ }
+      merkeText(out.textContent || "", true);
       renderKling(input.form, out.textContent || "");
       try { feedLivePools(out.textContent || "", LIVE_W.gen); } catch { /* egal */ }
       worldLogGeneration(input);
@@ -3775,7 +3788,7 @@ export function mountStudio(root: HTMLElement): void {
   if (pendingText.trim()) {
     out.textContent = pendingText;
     nachTextwechsel();
-    try { localStorage.setItem("dm_last_text", pendingText); } catch { /* voll */ }
+    merkeText(pendingText, false);
     renderKling(readInput().form, pendingText);
     refreshFeeds();
   } else if (textBleibt) {

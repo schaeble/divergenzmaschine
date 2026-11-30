@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.395.0**, Zweig `typescript-migration`.
+Stand: **v4.395.1**, Zweig `typescript-migration`.
 
 ---
 
@@ -267,6 +267,19 @@ change/input wirft; am Ende werden die verzögerten Läufe der Textlänge und de
 vier Gewichte (je 180 ms, `lenTimer`/`emphTimer`) gestrichen — den der Länge
 fand die Prüfbank `test/rueckkehr.ts`. Erster Aufbau und Übergaben erzeugen
 weiter.
+
+**Werkstatt-Gerüst** (seit 4.395.1, gemeldet): Im Gerüst eines Textes ohne
+Koffer stand dreimal ein Koffer — `buildOutlinePrompt` zeigte das JSON-Format
+mit INHALTLICHEN Beispielwerten (Archivarin, Koffer), und die KI schrieb sie
+ab. Jetzt nur Platzhalter (`"…"`) und der Satz, keine neuen Gegenstände
+einzuführen. `fremdeBegriffe(ol, quelle)` meldet Hauptwörter des Gerüsts, die
+weder im Rohtext noch in den vier W stehen, in der Quittung („nicht aus dem
+Rohtext: …") — Hinweis, keine Sperre. Die vier W gehen jetzt in Stufe 1 und 2
+mit: Das Studio schreibt neben `dm_last_text` auch `dm_last_ctx` (`merkeText`)
+samt dem Text, zu dem sie gehören; `studioKontext(roh)` liefert sie nur, wenn
+der Rohtext genau dieser Text ist (Verlauf und Übergaben schreiben keinen
+Kontext). Prüfbank `test/werkstattgeruest.ts`; Gegenprobe mit dem alten
+Beispiel: 3 Fehler.
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,

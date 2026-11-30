@@ -8,7 +8,7 @@ import { openReader } from "./reader";
 import { diffWords, diffStats } from "../generation/diff";
 import {
   LEN_OPTS, PERS_OPTS, ZEIT_OPTS, TON_OPTS, SCHLUSS_OPTS, ARC_OPTS, getArc,
-  buildOutlinePrompt, normalizeOutline, buildDraftPrompt, buildPolishPrompt, buildGrammarPrompt,
+  buildOutlinePrompt, normalizeOutline, fremdeBegriffe, studioKontext, buildDraftPrompt, buildPolishPrompt, buildGrammarPrompt,
   gatherMaterialDetailed, loadWorkshop, saveWorkshop,
   loadWorkshopProjects, saveWorkshopProject, deleteWorkshopProject,
   type WorkshopOpts, type Outline, type Receipts,
@@ -241,10 +241,17 @@ export function mountWorkshop(root: HTMLElement): void {
   s1.addEventListener("click", () => void run(s1, s1Lbl, "1 · Gerüst erzeugen", async () => {  // JSON, kein Streaming
     const raw = rawPane.value.trim();
     if (!raw) { status.textContent = "Kein Rohtext."; return; }
-    const out = await callClaude(buildOutlinePrompt(raw, {}, readOpts()), 1500);
+    const ctx = studioKontext(raw);
+    const out = await callClaude(buildOutlinePrompt(raw, ctx, readOpts()), 1500);
     const ol = normalizeOutline(extractJson(out));
     applyOutline(ol);
-    rc.outline = `Gerüst erzeugt · ${stamp()} · ${ol.beats.length} Szenenschritte`;
+    // Hinweis, kein Verbot: Hauptwörter, die weder im Rohtext noch in den
+    // vier W stehen. Ein Gerüst darf verdichten, aber ein Gegenstand von
+    // nirgendwo ist meist hereingeweht (so der Koffer bis 4.395.0).
+    const fremd = fremdeBegriffe(ol, raw + " " + Object.values(ctx).join(" "));
+    rc.outline = `Gerüst erzeugt · ${stamp()} · ${ol.beats.length} Szenenschritte`
+      + (Object.values(ctx).some(Boolean) ? " · mit Wer/Wo/Wann/Was aus dem Studio" : "")
+      + (fremd.length ? ` · nicht aus dem Rohtext: ${fremd.join(", ")}` : "");
     rcOutline.textContent = rc.outline;
   }));
 
@@ -256,7 +263,7 @@ export function mountWorkshop(root: HTMLElement): void {
     const o = readOpts();
     const mat = readMaterial();
     draftPane.value = "";
-    const r = await callClaudeStream(buildDraftPrompt(rawPane.value.trim(), {}, ol, o, mat), budget(o.laenge),
+    const r = await callClaudeStream(buildDraftPrompt(rawPane.value.trim(), studioKontext(rawPane.value), ol, o, mat), budget(o.laenge),
       (_c, full) => { draftPane.value = full; draftActions.upd(); }, signal);
     draftPane.value = r.text; draftActions.upd();
     rc.draft = `Rohfassung · ${stamp()} · ${words(draftPane.value)} Wörter · ${mat.length ? mat.length + " Begriffe Material" : "ohne Material"}${r.truncated ? " · ⚠ am Token-Limit abgeschnitten" : ""}`;

@@ -151,13 +151,63 @@ export function buildOutlinePrompt(raw: string, ctx: Record<string, string>, o: 
     + "Entwirf daraus das dramaturgische Gerüst einer Kurzgeschichte von etwa " + o.laenge + " Wörtern. "
     + "Erfinde nichts, was dem Rohtext widerspricht — arbeite heraus, was in ihm angelegt ist.\n\n"
     + arcBlock
-    + "Antworte NUR mit einem einzigen JSON-Objekt in GENAU diesem Format (ersetze die Beispielwerte):\n"
-    + '{"figur":"eine Archivarin, die nichts mehr aufhebt","wunsch":"sie will den Koffer zurückgeben","hindernis":"niemand nimmt ihn an","wendung":"der Koffer gehört ihr selbst","schluss":"sie trägt ihn weiter","beats":["Beat 1","Beat 2","Beat 3","Beat 4","Beat 5"]}\n\n'
+    + "Antworte NUR mit einem einzigen JSON-Objekt.\n"
+    // 4.395.1, gemeldet: Bis hierher stand ein INHALTLICHES Beispiel da (eine
+    // Archivarin mit einem Koffer). Die KI schrieb es ab — „niemand nimmt den
+    // Koffer an" stand im Gerüst eines Textes ohne jeden Koffer. Das Format wird
+    // jetzt nur mit Platzhaltern gezeigt; es gibt nichts mehr abzuschreiben.
+    + 'Antwortformat (nur die Form, die Inhalte kommen allein aus dem Rohtext):\n'
+    + '{"figur":"…","wunsch":"…","hindernis":"…","wendung":"…","schluss":"…","beats":["…","…"]}\n'
+    + "Alle Figuren, Dinge, Orte und Bilder im Gerüst stammen aus dem Rohtext oder aus den Angaben Wer/Wo/Wann/Was. "
+    + "Führe keine neuen Gegenstände ein.\n\n"
     + "figur, wunsch, hindernis, wendung, schluss: je ein kurzer Satz (bei konfliktfreien Bögen sinngemäß: Ausgangslage, Antrieb, Spannung, Wendung, Ausklang).\n"
     + beatsLine
     + "Der Schluss soll sein: " + SCHLUSS_TXT[o.schluss] + ".\n\n"
     + ctxLine(ctx) + "--- ROHTEXT ---\n" + raw;
 }
+
+/** Hauptwörter im Gerüst, die im Rohtext (und in den vier W) nicht vorkommen
+ *  (4.395.1). Keine Sperre, ein Hinweis: Ein Gerüst darf verdichten — „die
+ *  Welt", „die Annahme" —, aber ein Gegenstand, der nirgends steht, ist meist
+ *  von woanders hereingeweht. Bekannt ist ein Wort, wenn sein Stamm (ohne
+ *  Endung, mindestens 4 Buchstaben) im Rohtext steht oder ein Wort des
+ *  Rohtexts in ihm steckt („Blutpreis" enthält „Blut"). */
+/** Die vier W des Studios (4.395.1) — nur, wenn der Rohtext genau der Text
+ *  ist, der aus ihnen entstand. Sonst nichts: Ein Text aus der Schatzkammer
+ *  oder ein von Hand geänderter hat mit den aktuellen Feldern nichts zu tun. */
+export const studioKontext = (roh: string): Record<string, string> => {
+  try {
+    const c = JSON.parse(localStorage.getItem("dm_last_ctx") || "{}") as Record<string, string>;
+    if (!c["text"] || c["text"].trim() !== roh.trim()) return {};
+    const { where = "", when = "", who = "", what = "" } = c;
+    return { where, when, who, what };
+  } catch { return {}; }
+};
+export function fremdeBegriffe(ol: Outline, quelle: string): string[] {
+  const roh = quelle.toLowerCase();
+  const ohneEndung = (w: string): string => w.replace(/(?:es|en|er|e|n|s)$/u, "");
+  const rohStaemme = [...new Set(roh.match(/\p{L}{4,}/gu) || [])].map(ohneEndung).filter((r) => r.length >= 4);
+  const text = [ol.figur, ol.wunsch, ol.hindernis, ol.wendung, ol.schluss, ...ol.beats].join(" · ");
+  const aus: string[] = [];
+  for (const n of text.match(/(?<!\p{L})\p{Lu}\p{Ll}{3,}(?!\p{L})/gu) || []) {
+    // Am Satzanfang großgeschriebene Funktionswörter sind keine Hauptwörter.
+    if (FUNKTIONSWORT.has(n.toLowerCase())) continue;
+    const w = n.toLowerCase();
+    // Die Namen der Gerüstfelder selbst („die Figur", „der Wunsch") zählen nicht.
+    if (GERUESTWORT.has(w)) continue;
+    const kuerzer = [w, w.slice(0, -1), w.slice(0, -2), ohneEndung(w)].filter((k) => k.length >= 4);
+    const bekannt = kuerzer.some((k) => roh.includes(k)) || rohStaemme.some((r) => w.includes(r));
+    // Ein Wort nur einmal nennen, auch in zwei Formen („Koffer", „Koffers").
+    const gleich = (a: string): boolean => { const x = a.toLowerCase(); const [k, l] = x.length <= w.length ? [x, w] : [w, x]; return l.startsWith(k) && l.length - k.length <= 2; };
+    if (!bekannt && !aus.some(gleich)) aus.push(n);
+  }
+  return aus;
+}
+const GERUESTWORT = new Set(["figur", "wunsch", "hindernis", "wendung", "schluss", "szene", "szenenschritt"]);
+const FUNKTIONSWORT = new Set(("dies diese dieser dieses jede jeder jedes eine einer eines einem einen keine keiner kein "
+  + "ihre ihrer ihren seine seiner seinen sich auch aber dann doch noch nach unter über ohne durch gegen zwischen während "
+  + "wenn weil dass denn bevor nachdem damit sobald solange zuerst endlich plötzlich schließlich danach dort hier immer "
+  + "niemand jemand alles nichts etwas jetzt heute einst").split(" "));
 
 export function normalizeOutline(raw: unknown): Outline {
   const o = (raw && typeof raw === "object") ? (raw as Record<string, unknown>) : {};
