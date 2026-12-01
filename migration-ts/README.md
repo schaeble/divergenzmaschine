@@ -37,6 +37,23 @@ läuft in Node (das Studio in jsdom). Die Regeln, nach denen sie geschrieben sin
 Etliche Prüfstände lesen den Quelltext von `src/ui/studio.ts` mit regulären
 Ausdrücken. Wer dort Code verschiebt, muss sie mitziehen.
 
+## Veröffentlichen
+
+Jeder Push nach `typescript-migration`, der etwas unter `migration-ts/` ändert,
+startet „Build & Deploy" (`.github/workflows/deploy.yml`) und bringt die Seite
+nach `/ts/`. Zwei Dinge, die man dabei wissen muss:
+
+- **Kein Knopf „Run workflow".** GitHub zeigt ihn nur, wenn die Workflow-Datei
+  auch im Standardzweig `main` liegt — sie liegt nur hier. Einen frischen Lauf
+  löst deshalb nur ein neuer Commit unter `migration-ts/` aus; ein leerer
+  Commit genügt nicht.
+- **„Re-run" hilft nicht, wenn nur „Veroeffentlichen" scheitert.** Der
+  Neustart lädt das Seitenpaket ein zweites Mal hoch, und `deploy-pages` bricht
+  dann mit „Multiple artifacts named github-pages" ab. Meldet der erste Lauf
+  „No artifacts named github-pages were found" oder „Fetching artifact
+  metadata failed", ist das eine Störung bei GitHub (so am 1.12.2026): etwas
+  warten, dann einen neuen Commit.
+
 ## Wo was liegt
 
 | Ordner | Inhalt |
