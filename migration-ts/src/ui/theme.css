@@ -1245,3 +1245,6 @@ button.ek-probe:hover .ek-blaettern{opacity:1;color:var(--acc2)}
 .ki-status.an{background:var(--gruen-ok);color:var(--text);padding:4px 8px}
 .ki-status.laeuft{color:var(--muted);padding:4px 8px;border:1px dashed var(--border2)}
 .ki-status.fehler{color:var(--danger);padding:4px 0}
+/* Bildknopf und Bildbefund (4.396.0). */
+.ki-zeile .ki-bild{padding-left:9px;padding-right:9px}
+.ki-status .ki-befund{display:block;margin-top:3px;color:var(--muted);font-style:italic}

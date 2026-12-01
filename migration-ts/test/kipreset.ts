@@ -15,7 +15,7 @@ const G = globalThis as unknown as Record<string, unknown>;
 for (const k of ["window", "document", "localStorage", "navigator", "HTMLElement", "HTMLInputElement",
   "HTMLSelectElement", "HTMLButtonElement", "Event", "CustomEvent", "Node", "getComputedStyle",
   "requestAnimationFrame", "cancelAnimationFrame", "MutationObserver", "Blob", "URL", "FileReader",
-  "Image", "DOMParser", "KeyboardEvent"]) {
+  "Image", "DOMParser", "KeyboardEvent", "File"]) {
   try { Object.defineProperty(G, k, { value: (dom.window as unknown as Record<string, unknown>)[k], writable: true, configurable: true }); } catch { /* schon da */ }
 }
 const keinMedia = (): unknown => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} });
@@ -24,8 +24,8 @@ Object.defineProperty(G, "matchMedia", { value: keinMedia, writable: true, confi
 (dom.window.Element.prototype as unknown as Record<string, unknown>)["scrollIntoView"] = function (): void {};
 
 import { mountStudio } from "../src/ui/studio";
-import { setzeKiErzeuger, KI_PRESET_ID, ladeKiPreset } from "../src/features/kiPreset";
-import { buildPreset2Prompt, type AiPreset2 } from "../src/features/preset2";
+import { setzeKiErzeuger, setzeKiBildErzeuger, setzeKiBildLeser, KI_PRESET_ID, ladeKiPreset } from "../src/features/kiPreset";
+import { buildPreset2Prompt, buildBildPresetPrompt, type AiPreset2 } from "../src/features/preset2";
 import { loadBank } from "../src/storage";
 import { loadDramaData } from "../src/generation/dramaturgie";
 import type { Bank } from "../src/types";
@@ -143,6 +143,62 @@ void (async () => {
   aufbauen();
   ist("offenes Schloss beim Aufbau: verworfen", ladeKiPreset(), null);
   ist("kein Eintrag", kiOption(), null);
+
+  // ── 5b · Aus einem Bild (4.396.0) ─────────────────────────────────────────
+  let bildHinweis: string | null = null, gelesen = 0, bildModus: "gut" | "fehler" = "gut";
+  setzeKiBildLeser(async () => { gelesen++; return { media: "image/jpeg", daten: "QUJD" }; });
+  setzeKiBildErzeuger(async (b, h) => {
+    bildHinweis = h;
+    if (bildModus === "fehler") throw new Error("model does not support image input");
+    if (b.daten !== "QUJD") throw new Error("falsches Bild");
+    return { ...antwort, name: "Leerer Bahnsteig", befund: "Ein leerer Bahnsteig im Nebel, eine Uhr ohne Zeiger." };
+  });
+  const bildKnopf = (): HTMLButtonElement => q<HTMLButtonElement>(".ki-bild");
+  const bildWahl = (): HTMLInputElement => q<HTMLInputElement>('.ki-zeile input[type="file"]');
+  const waehle = async (): Promise<void> => {
+    const f = new dom.window.File(["x"], "bahnsteig.jpg", { type: "image/jpeg" });
+    Object.defineProperty(bildWahl(), "files", { value: [f], configurable: true });
+    bildWahl().dispatchEvent(new dom.window.Event("change"));
+    await warte();
+  };
+  wahr("der Bildknopf steht in der KI-Zeile", !!bildKnopf() && !!bildKnopf().closest(".ki-zeile"));
+  ist("die Dateiwahl nimmt nur Bilder", bildWahl().accept, "image/*");
+  ist("Bildknopf ohne id (Schaltplan)", bildKnopf().id, "");
+  ist("Dateiwahl ohne id (Schaltplan)", bildWahl().id, "");
+  // Bild allein, Feld leer.
+  eingabe().value = "";
+  await waehle();
+  ist("das Bild wurde gelesen", gelesen, 1);
+  ist("leeres Feld: kein Hinweis", bildHinweis, "");
+  ist("das Bild-Preset ist aktiv", preset().value, KI_PRESET_ID);
+  wahr("grün, mit „aus Bild“", status().classList.contains("an") && /Aktiv: KI · Leerer Bahnsteig · aus Bild/.test(status().textContent || ""));
+  wahr("und mit dem, was die KI gesehen hat", /Gesehen: Ein leerer Bahnsteig im Nebel/.test(q(".ki-status .ki-befund")?.textContent || ""));
+  wahr("das Schloss ist zu", schlossZu());
+  ist("das Bild selbst wird nicht gespeichert", /QUJD/.test(localStorage.getItem("divergenz_ki_preset_v1") || ""), false);
+  aufbauen();
+  wahr("der Befund übersteht den Neuaufbau", /Gesehen: Ein leerer Bahnsteig/.test(status().textContent || ""));
+  // Bild mit Begriff: der Begriff lenkt.
+  eingabe().value = " Kafka ";
+  await waehle();
+  ist("der Begriff geht als Richtung mit", bildHinweis, "Kafka");
+  // Ein lokales Textmodell kann keine Bilder: verständliche Meldung.
+  bildModus = "fehler";
+  await waehle();
+  wahr("lokales Modell ohne Bildverständnis: Hinweis auf Vision",
+    status().classList.contains("fehler") && /Vision-Modell/.test(status().textContent || ""));
+  ist("das vorige Preset bleibt dabei stehen", preset().value, KI_PRESET_ID);
+  bildModus = "gut";
+  // Weder Begriff noch Bild.
+  eingabe().value = ""; kiKnopf().click(); await warte();
+  wahr("ohne beides: Meldung nennt auch das Bild", /Bild wählen/.test(status().textContent || ""));
+  // Der Auftrag.
+  const bp = buildBildPresetPrompt("Kafka");
+  wahr("Auftrag: Bildbefund verlangt", /"bildbefund"/.test(bp));
+  wahr("Auftrag: keine Namen realer Personen", /OHNE Namen erkannter, realer Personen/.test(bp));
+  wahr("Auftrag: die Richtung steht drin", /Deute das Bild in Richtung: Kafka/.test(bp));
+  wahr("Auftrag: der ganze 2.0-Auftrag folgt", /"version": "2.0"/.test(bp) && /beigefügte Bild/.test(bp));
+  wahr("ohne Richtung keine Richtungszeile", !/Deute das Bild/.test(buildBildPresetPrompt("")));
+  presetSchloss().click(); knopf(/Alles würfeln/).click();
 
   // ── 6 · Zusagen, die eine Messung nicht sieht ────────────────────────────
   const css = readFileSync("src/ui/theme.css", "utf8");

@@ -5,7 +5,7 @@
 import type { Bank } from "../types";
 import { normalizeBankShape } from "../storage";
 import { sortedPresetOptions } from "../wordbank";
-import { callClaude, extractJson } from "./ki";
+import { callClaude, callClaudeBild, extractJson } from "./ki";
 import type { DramaData } from "../generation/dramaturgie";
 
 type Obj = Record<string, unknown>;
@@ -84,6 +84,36 @@ export async function generateAiPreset2(inspiration: string, seed?: string, kont
   const bank = preset2ToBank(obj);
   if (!bank) throw new Error("Antwort ohne gültigen generatoren-Block.");
   return { obj, bank, name: preset2Name(obj), json: JSON.stringify(obj, null, 2) };
+}
+
+/** Preset 2.0 aus einem BILD (4.396.0, KI-Preset im Studio). Derselbe Auftrag
+ *  wie beim Begriff — die Inspiration ist das beigefügte Bild —, davor eine
+ *  Anleitung, was aus dem Bild in welche Felder wandert, und ein zusätzliches
+ *  Feld „bildbefund": zwei, drei Sätze, was die KI im Bild gesehen hat. So
+ *  sieht der Benutzer, wenn sie es missverstanden hat, ohne zweiten Aufruf.
+ *  `hinweis` (das Textfeld) lenkt die Deutung: Bahnsteig + „Kafka". */
+export function buildBildPresetPrompt(hinweis = ""): string {
+  const h = hinweis.trim();
+  return "Dir liegt ein BILD vor. Baue daraus ein Preset 2.0. Übertrage, was du siehst: Ort, Landschaft und Räume "
+    + "in raum (verborgene_orte: was hinter, unter, jenseits des Sichtbaren liegen könnte); Menschen, Haltungen "
+    + "und Kleidung in figuren — OHNE Namen erkannter, realer Personen; Tiere in tiere; Gegenstände in objekte "
+    + "(was hervorsticht, symbolisch); Licht, Farben, Wetter und Tageszeit in sprache.ton und sprache.stil; "
+    + "Spannung im Bild — Leere, Verfall, Bewegung, Abwesenheit — in Konflikte, Wendungen und Dramaturgie; "
+    + "Epoche, Technik und Zustand der Dinge in genre und Zeitanomalien. Ist das Bild ein bekanntes Kunstwerk, "
+    + "erzähle es nicht nach und nenne keine Titel — nimm Stimmung und Dinge.\n"
+    + (h ? `Deute das Bild in Richtung: ${h}. Diese Richtung färbt alle Felder.\n` : "")
+    + 'ZUSÄTZLICH zu den Schlüsseln unten: "bildbefund": zwei bis drei Sätze, was du im Bild siehst '
+    + "(Ort, Dinge, Licht, Stimmung) — sachlich, ohne Deutung.\n\n"
+    + buildPreset2Prompt(h ? `das beigefügte Bild, gedeutet in Richtung „${h}"` : "das beigefügte Bild");
+}
+
+export async function generateAiPreset2Bild(bild: { media: string; daten: string }, hinweis = ""): Promise<AiPreset2 & { befund: string }> {
+  const r = await callClaudeBild(buildBildPresetPrompt(hinweis), bild, 8192);
+  const obj = extractJson(r.text) as Record<string, unknown>;
+  const bank = preset2ToBank(obj);
+  if (!bank) throw new Error(r.truncated ? "Die Antwort brach ab, bevor das Preset vollständig war." : "Antwort ohne gültigen generatoren-Block.");
+  const befund = typeof obj["bildbefund"] === "string" ? (obj["bildbefund"] as string).trim() : "";
+  return { obj, bank, name: preset2Name(obj), json: JSON.stringify(obj, null, 2), befund };
 }
 
 export function buildPreset2Prompt(inspiration: string, seed?: string, kontext?: VierW | null): string {

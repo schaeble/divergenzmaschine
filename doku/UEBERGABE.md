@@ -3,7 +3,7 @@
 Dieses Blatt reicht, um an einem anderen Rechner oder in einer neuen Sitzung
 weiterzuarbeiten. Es liegt im Repo, wandert also mit `git clone` mit.
 
-Stand: **v4.395.1**, Zweig `typescript-migration`.
+Stand: **v4.396.0**, Zweig `typescript-migration`.
 
 ---
 
@@ -280,6 +280,21 @@ samt dem Text, zu dem sie gehören; `studioKontext(roh)` liefert sie nur, wenn
 der Rohtext genau dieser Text ist (Verlauf und Übergaben schreiben keinen
 Kontext). Prüfbank `test/werkstattgeruest.ts`; Gegenprobe mit dem alten
 Beispiel: 3 Fehler.
+
+**KI-Preset aus einem Bild** (seit 4.396.0): Bildknopf (`.ki-bild`, Symbol
+`photo`) neben „KI-Preset", nur Knopf, kein Ziehen/Einfügen (so gewünscht).
+Das Bild geht über `leseBilddatei(f, true)` — verkleinert auf 1200 px und
+immer neu kodiert, also ohne Metadaten — an `callClaudeBild` (Claude oder
+lokales Vision-Modell). Auftrag `buildBildPresetPrompt(hinweis)`: Anleitung,
+was aus dem Bild in welche Felder wandert, keine Namen realer Personen, kein
+Nacherzählen von Kunstwerken, dazu das Feld `bildbefund` (2–3 Sätze, was die
+KI sieht); dahinter der unveränderte 2.0-Auftrag. Ein Begriff im Feld lenkt
+die Deutung. `KiPreset` trägt `ausBild` und `befund`; die grüne Zeile zeigt
+„· aus Bild" und darunter „Gesehen: …". Das Bild selbst wird nicht
+gespeichert. Mit lokalem Modell bekommt die Fehlermeldung den Hinweis auf
+ein Vision-Modell. Leser und Erzeuger sind für die Prüfbank austauschbar
+(`setzeKiBildLeser`, `setzeKiBildErzeuger`); `test/kipreset.ts` jetzt 63
+Prüfungen. **Ungeprüft gegen die echte KI.**
 
 **Bericht:** Faktenblatt (einmalige Ziehung, alle Abschnitte lesen daraus),
 Gerüst „Zeitungsbericht", neun Ressorts (Wirtschaft, Politik, Kultur, Sport,

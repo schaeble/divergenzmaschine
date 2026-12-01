@@ -75,9 +75,9 @@ import { THEMES, loadTheme, applyTheme, loadAccent, saveAccent, applyAccent } fr
 import {
   loadAiKey, saveAiKey, loadAiModel, saveAiModel, loadAnbieter, saveAnbieter, type KiAnbieter,
   loadLokalUrl, saveLokalUrl, loadLokalModell, saveLokalModell, lokalModelle, callClaudeEx, LOKAL_URL_VORGABE,
-  lmsDenkenAbschaltbar, kiBereit,
+  lmsDenkenAbschaltbar, kiBereit, kiLokal,
 } from "../features/ki";
-import { KI_PRESET_ID, ladeKiPreset, speichereKiPreset, verwirfKiPreset, kiPresetLabel, erzeugeKiPreset, type KiPreset } from "../features/kiPreset";
+import { KI_PRESET_ID, ladeKiPreset, speichereKiPreset, verwirfKiPreset, kiPresetLabel, erzeugeKiPreset, erzeugeKiPresetAusBild, leseKiBild, type KiPreset } from "../features/kiPreset";
 import { storageReport, lesePosten, formatBytes } from "../features/storage-status";
 import { loadFont, loadFontSize, saveFontPrefs, applyStoryFont } from "../features/fonts";
 import { runProbe, runRanking, bestOf, type Ranking } from "../generation/scoring";
@@ -676,7 +676,13 @@ export function mountStudio(root: HTMLElement): void {
     kiPresetStatus.classList.remove("an", "laeuft", "fehler");
     if (fehler) { kiPresetStatus.classList.add("fehler"); kiPresetStatus.textContent = "KI-Preset fehlgeschlagen: " + fehler; return; }
     if (kiLaeuft) { kiPresetStatus.classList.add("laeuft"); kiPresetStatus.textContent = "KI erzeugt …"; return; }
-    if (kiPreset && preset.value === KI_PRESET_ID) { kiPresetStatus.classList.add("an"); kiPresetStatus.textContent = "Aktiv: " + kiPresetLabel(kiPreset); return; }
+    if (kiPreset && preset.value === KI_PRESET_ID) {
+      kiPresetStatus.classList.add("an");
+      kiPresetStatus.textContent = "Aktiv: " + kiPresetLabel(kiPreset) + (kiPreset.ausBild ? " · aus Bild" : "");
+      // Was die KI im Bild gesehen hat — so fällt ein Missverständnis sofort auf.
+      if (kiPreset.befund) kiPresetStatus.append(el("span", { class: "ki-befund" }, "Gesehen: " + kiPreset.befund));
+      return;
+    }
     kiPresetStatus.textContent = "";
   };
   // Der einfache Kopf haengt sich hier ein: Jede Aenderung der Preset-Auswahl
@@ -766,14 +772,21 @@ export function mountStudio(root: HTMLElement): void {
   const kiIn = el("input", { type: "text", class: "ki-eingabe", placeholder: "Begriff, Titel, Autor …",
     "aria-label": "Begriff für ein KI-Preset", title: "Die KI baut daraus ein vorübergehendes Preset 2.0. Es steht nicht in der Liste und hält, solange das Preset-Schloss zu ist." }) as HTMLInputElement;
   const kiBtn = el("button", { type: "button", class: "ki-btn", title: "Preset per KI erzeugen — im Hintergrund, das Studio bleibt bedienbar" }, icon("flask"), " KI-Preset") as HTMLButtonElement;
-  const kiErzeugen = async (): Promise<void> => {
+  // Bildknopf (4.396.0): Ein Bild statt — oder zusammen mit — einem Begriff.
+  // Nur der Knopf, kein Ziehen und Einfügen (so gewünscht).
+  const kiBildWahl = el("input", { type: "file", accept: "image/*", style: "display:none" }) as HTMLInputElement;
+  const kiBildBtn = el("button", { type: "button", class: "ki-bild", "aria-label": "Preset aus einem Bild",
+    title: "Preset aus einem Bild — der Begriff im Feld lenkt die Deutung und darf leer sein. Das Bild wird verkleinert, ohne Metadaten verschickt und nicht gespeichert." },
+    icon("photo")) as HTMLButtonElement;
+  const kiZugangFehlt = "kein KI-Zugang — unter Einstellungen ▸ KI-Zugang einen Schlüssel oder das lokale Modell eintragen.";
+  const kiErzeugen = async (bild?: File): Promise<void> => {
     if (kiLaeuft) return;
     const begriff = kiIn.value.trim();
-    if (!begriff) { kiStatusMalen("erst einen Begriff eingeben."); kiIn.focus(); return; }
-    if (!kiBereit()) { kiStatusMalen("kein KI-Zugang — unter Einstellungen ▸ KI-Zugang einen Schlüssel oder das lokale Modell eintragen."); return; }
-    kiLaeuft = true; kiBtn.disabled = true; kiStatusMalen();
+    if (!bild && !begriff) { kiStatusMalen("erst einen Begriff eingeben oder ein Bild wählen."); kiIn.focus(); return; }
+    if (!kiBereit()) { kiStatusMalen(kiZugangFehlt); return; }
+    kiLaeuft = true; kiBtn.disabled = true; kiBildBtn.disabled = true; kiStatusMalen();
     try {
-      const neu = await erzeugeKiPreset(begriff);
+      const neu = bild ? await erzeugeKiPresetAusBild(await leseKiBild(bild), begriff) : await erzeugeKiPreset(begriff);
       kiLaeuft = false;
       // Erst jetzt, mit vollständiger Antwort, wird umgestellt. Bis hierhin
       // stand das alte Preset unberührt.
@@ -788,10 +801,15 @@ export function mountStudio(root: HTMLElement): void {
       renderPresetChecks(); kiStatusMalen(); anlageSichern(); updHints();
     } catch (e) {
       kiLaeuft = false;
-      kiStatusMalen(e instanceof Error ? e.message : String(e));
-    } finally { kiBtn.disabled = false; }
+      const m = e instanceof Error ? e.message : String(e);
+      // Ein Textmodell ohne Bildverständnis scheitert mit einer Servermeldung,
+      // die niemand versteht — dazu ein Satz, was gemeint ist.
+      kiStatusMalen(bild && kiLokal() ? m + " — kann das lokale Modell Bilder lesen (Vision-Modell)?" : m);
+    } finally { kiBtn.disabled = false; kiBildBtn.disabled = false; }
   };
   kiBtn.addEventListener("click", () => { void kiErzeugen(); });
+  kiBildBtn.addEventListener("click", () => { kiBildWahl.value = ""; kiBildWahl.click(); });
+  kiBildWahl.addEventListener("change", () => { const f = kiBildWahl.files?.[0]; if (f) void kiErzeugen(f); });
   kiIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); void kiErzeugen(); } });
   if (kiPreset) kiIn.value = kiPreset.begriff;
   const renderPresetChecks = (ziel: HTMLElement = presetList): void => {
@@ -991,7 +1009,7 @@ export function mountStudio(root: HTMLElement): void {
   const presetField = el("div", { class: "field presetfield" },
     el("span", { class: "field-label lockrow" }, el("span", {}, "Preset — eins oder mehrere ankreuzen"), presetStatus, lockBtn(preset, "Preset")),
     preset,
-    el("div", { class: "btnrow presetknoepfe" }, autoMixStudioBtn, el("span", { class: "ki-zeile" }, kiIn, kiBtn)),
+    el("div", { class: "btnrow presetknoepfe" }, autoMixStudioBtn, el("span", { class: "ki-zeile" }, kiIn, kiBtn, kiBildBtn, kiBildWahl)),
     kiPresetStatus,
     presetList);
   // Der Schalter steht NEBEN dem Preset-Feld, nicht darin: Das Feld trägt ein

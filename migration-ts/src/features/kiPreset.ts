@@ -15,7 +15,9 @@
 // Benutzer im Studio eingestellt oder gesperrt hat.
 import type { Bank } from "../types";
 import type { DramaData } from "../generation/dramaturgie";
-import { generateAiPreset2, preset2Drama, type AiPreset2 } from "./preset2";
+import { leseBilddatei } from "./zeitungsbilder";
+import { zerlegeDatenUrl } from "./bildsammler";
+import { generateAiPreset2, generateAiPreset2Bild, preset2Drama, type AiPreset2 } from "./preset2";
 
 /** Wert des unsichtbaren Eintrags in der Preset-Auswahl (wie Auto-Mix, Mehrfachauswahl). */
 export const KI_PRESET_ID = "__ki__";
@@ -28,6 +30,10 @@ export interface KiPreset {
   name: string;
   bank: Bank;
   drama: DramaData | null;
+  /** Aus einem Bild entstanden (4.396.0)? Dann steht hier, was die KI darin
+   *  gesehen hat — damit man ein Missverständnis sofort bemerkt. */
+  ausBild?: boolean;
+  befund?: string;
 }
 
 export function ladeKiPreset(): KiPreset | null {
@@ -53,6 +59,31 @@ export const kiPresetLabel = (p: KiPreset): string => `KI · ${p.name || p.begri
 type Erzeuger = (begriff: string) => Promise<AiPreset2>;
 let erzeuger: Erzeuger = (b) => generateAiPreset2(b);
 export function setzeKiErzeuger(f: Erzeuger | null): void { erzeuger = f || ((b) => generateAiPreset2(b)); }
+
+type BildErzeuger = (bild: { media: string; daten: string }, hinweis: string) => Promise<AiPreset2 & { befund: string }>;
+let bildErzeuger: BildErzeuger = (b, h) => generateAiPreset2Bild(b, h);
+export function setzeKiBildErzeuger(f: BildErzeuger | null): void { bildErzeuger = f || ((b, h) => generateAiPreset2Bild(b, h)); }
+
+// Das Bild wird vor dem Senden verkleinert (höchstens 1200 px) und IMMER neu
+// kodiert — so verlässt es das Gerät ohne Metadaten (Ort, Kamera, Zeit).
+type BildLeser = (f: File) => Promise<{ media: string; daten: string }>;
+const leserVorgabe: BildLeser = async (f) => {
+  const r = await leseBilddatei(f, true);
+  const z = zerlegeDatenUrl(r.daten);
+  if (!z) throw new Error("Das Bild ließ sich nicht umwandeln.");
+  return z;
+};
+let bildLeser: BildLeser = leserVorgabe;
+export function setzeKiBildLeser(f: BildLeser | null): void { bildLeser = f || leserVorgabe; }
+export const leseKiBild = (f: File): Promise<{ media: string; daten: string }> => bildLeser(f);
+
+/** Wie erzeugeKiPreset, aber aus einem Bild; der Begriff im Feld lenkt nur die
+ *  Deutung und darf leer sein. Das Bild selbst wird nicht gespeichert. */
+export async function erzeugeKiPresetAusBild(bild: { media: string; daten: string }, hinweis: string): Promise<KiPreset> {
+  const h = hinweis.trim();
+  const r = await bildErzeuger(bild, h);
+  return { begriff: h, name: (r.name || "Bild").trim(), bank: r.bank, drama: preset2Drama(r.obj), ausBild: true, befund: r.befund };
+}
 
 /** Ruft die KI und baut daraus das vorübergehende Preset. Wirft bei Fehlern —
  *  gespeichert wird erst, was vollständig und gültig ist. */
