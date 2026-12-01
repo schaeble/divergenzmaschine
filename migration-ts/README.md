@@ -20,7 +20,7 @@ Version nicht hochzählt, liefert Nutzern die alte Seite aus dem Zwischenspeiche
 ## Prüfen
 
 ```bash
-node scripts/pruefen.mjs           # alle Prüfstände (Stand 4.391.0: 68)
+node scripts/pruefen.mjs           # alle Prüfstände (Stand 4.396.0: 71)
 node scripts/pruefen.mjs 1/3       # ein Drittel, für parallele Läufe
 node scripts/pruefen.mjs video     # ein einzelner
 ```
@@ -42,7 +42,7 @@ Ausdrücken. Wer dort Code verschiebt, muss sie mitziehen.
 | Ordner | Inhalt |
 |---|---|
 | `src/generation/` | Die Pipeline: `buildStory.ts` verteilt auf die Formen (`video.ts`, `dialogue.ts`, `strang.ts`, `bericht.ts` …) und Gattungen (`utopie.ts`, `maerchen.ts`, `fabel.ts`, `mythos.ts`). `optionen.ts` hält die Wertelisten der Regler — die einzige Quelle. `grammar.ts`, `coherence.ts`, `postprocess.ts` prüfen und glätten. |
-| `src/features/` | Alles um die Pipeline herum: Weltblatt und Preset-Material der Gattungen, Schaltplan, einfacher Kopf, Zeitung, Korpus, Sammler. |
+| `src/features/` | Alles um die Pipeline herum: Weltblatt und Preset-Material der Gattungen, Schaltplan, einfacher Kopf, Zeitung, Korpus, Sammler, KI-Zugang (`ki.ts`, Claude oder lokales Modell) und das vorübergehende KI-Preset aus Begriff oder Bild (`kiPreset.ts`). |
 | `src/ui/` | Die Reiter. `studio.ts` ist der größte Baustein (siehe unten). |
 | `src/presets.data.ts`, `src/modes.data.ts` | Die eingebauten Wortbänke und Modi. |
 | `test/` | Die Prüfstände. |
